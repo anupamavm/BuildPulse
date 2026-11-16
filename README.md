@@ -1,0 +1,75 @@
+# Construction Site Reporter — Local Environment
+
+## Services
+
+| Service          | URL / Port                                                                          |
+| ---------------- | ----------------------------------------------------------------------------------- |
+| Next.js frontend | http://localhost:3000                                                               |
+| FastAPI          | http://localhost:8000                                                               |
+| FastAPI Swagger  | http://localhost:8000/docs                                                          |
+| PostgreSQL       | Dynamically assigned host port (`docker compose port db 5432`; container port 5432) |
+| Redis            | localhost:6379                                                                      |
+| MinIO API        | http://localhost:9000                                                               |
+| MinIO Console    | http://localhost:9001                                                               |
+
+## Start
+
+1. Copy `.env.example` to `.env`.
+2. Run:
+
+```bash
+docker compose up --build
+```
+
+3. Open http://localhost:3000 and http://localhost:8000/docs.
+
+## Stop
+
+```bash
+docker compose down
+```
+
+To also delete local database, Redis and object-storage data:
+
+```bash
+docker compose down -v
+```
+
+## Roadmap
+
+### Phase 1 — Daily reporting
+
+- Create projects.
+- Upload photos, videos and audio.
+- Enter written notes.
+- Generate structured AI reports.
+- Allow supervisor editing and approval.
+- Generate PDF.
+
+### Phase 2 — Video intelligence
+
+- FFmpeg frame extraction.
+- Video audio transcription.
+- AI visual analysis.
+- Timestamp-linked observations.
+- Video processing status and error handling.
+
+### Phase 3 — Construction intelligence
+
+- Compare progress across days.
+- Identify recurring delays.
+- Track work activities.
+- Generate weekly progress summaries.
+- Project manager dashboard.
+
+## Notes
+
+- This is a local development setup, not production configuration.
+- Change the example credentials before exposing any service outside your machine.
+- MinIO's bucket is created automatically on first upload.
+- FFmpeg is installed in the backend image for upcoming video/audio processing.
+- The Celery worker is connected to Redis and includes a simple test task.
+- Daily reporting (Phase 1): open a project's "Daily reports" page, add notes, upload photos/video/audio, generate the AI report, edit it, approve it, then download the PDF. Approved reports are locked.
+- AI generation and audio transcription use Groq and need `GROQ_API_KEY` in `.env` (optional `AI_MODEL`, default `qwen/qwen3.8-27b`, a vision-capable model; `AI_TRANSCRIBE_MODEL`, default `whisper-large-v3`). Restart the `api` container after changing it. Only photos (the first 12, each under 3 MB; analysed 3 at a time) and voice notes feed the report in Phase 1; videos are stored for Phase 2.
+- Uploads are limited to 100 MB per file (`MAX_UPLOAD_MB`).
+- After adding new frontend routes, run `docker compose restart frontend` if Next.js returns 404 for them.

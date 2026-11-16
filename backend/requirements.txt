@@ -1,0 +1,11 @@
+fastapi==0.115.12
+uvicorn[standard]==0.34.0
+celery[redis]==5.4.0
+redis==5.2.1
+SQLAlchemy==2.0.38
+psycopg[binary]==3.2.5
+pydantic-settings==2.7.1
+boto3==1.36.26
+python-multipart==0.0.20
+openai==1.109.1
+reportlab==4.2.5
