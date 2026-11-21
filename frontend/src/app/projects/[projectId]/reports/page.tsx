@@ -99,7 +99,29 @@ export default function ProjectReportsPage() {
 			setSaving(false);
 		}
 	}
+	async function archiveProject(project: Project) {
+		if (!window.confirm(`Archive "${project.name}"?`)) {
+			return;
+		}
 
+		try {
+			const response = await fetch(
+				`${API}/api/v1/projects/${project.id}/archive`,
+				{ method: "POST" },
+			);
+
+			if (!response.ok) {
+				throw new Error("Could not archive project.");
+			}
+
+			setSuccess(`Project "${project.name}" archived.`);
+			await loadProjects();
+		} catch (err) {
+			setError(
+				err instanceof Error ? err.message : "Could not archive project.",
+			);
+		}
+	}
 	return (
 		<main className="page projects-page">
 			<Link
@@ -133,65 +155,64 @@ export default function ProjectReportsPage() {
 			{!showForm && error && <p className="message error">{error}</p>}
 
 			{showForm && (
-			<section className="panel">
+				<section className="panel">
+					<form
+						onSubmit={handleSubmit}
+						className="project-form">
+						<label>
+							Report date *
+							<input
+								required
+								type="date"
+								value={form.report_date}
+								onChange={(e) =>
+									setForm({ ...form, report_date: e.target.value })
+								}
+							/>
+						</label>
 
-				<form
-					onSubmit={handleSubmit}
-					className="project-form">
-					<label>
-						Report date *
-						<input
-							required
-							type="date"
-							value={form.report_date}
-							onChange={(e) =>
-								setForm({ ...form, report_date: e.target.value })
-							}
-						/>
-					</label>
+						<label>
+							Supervisor name *
+							<input
+								required
+								minLength={2}
+								value={form.author_name}
+								onChange={(e) =>
+									setForm({ ...form, author_name: e.target.value })
+								}
+							/>
+						</label>
 
-					<label>
-						Supervisor name *
-						<input
-							required
-							minLength={2}
-							value={form.author_name}
-							onChange={(e) =>
-								setForm({ ...form, author_name: e.target.value })
-							}
-						/>
-					</label>
+						<label className="full-width">
+							Weather
+							<input
+								value={form.weather}
+								onChange={(e) => setForm({ ...form, weather: e.target.value })}
+								placeholder="Sunny, 24°C"
+							/>
+						</label>
 
-					<label className="full-width">
-						Weather
-						<input
-							value={form.weather}
-							onChange={(e) => setForm({ ...form, weather: e.target.value })}
-							placeholder="Sunny, 24°C"
-						/>
-					</label>
+						<label className="full-width">
+							Site notes
+							<textarea
+								rows={4}
+								value={form.notes}
+								onChange={(e) => setForm({ ...form, notes: e.target.value })}
+								placeholder="What happened on site today?"
+							/>
+						</label>
 
-					<label className="full-width">
-						Site notes
-						<textarea
-							rows={4}
-							value={form.notes}
-							onChange={(e) => setForm({ ...form, notes: e.target.value })}
-							placeholder="What happened on site today?"
-						/>
-					</label>
+						<div className="form-actions full-width">
+							<button
+								type="submit"
+								disabled={saving}>
+								{saving ? "Creating..." : "Create report"}
+							</button>
+						</div>
+					</form>
 
-					<div className="form-actions full-width">
-						<button
-							type="submit"
-							disabled={saving}>
-							{saving ? "Creating..." : "Create report"}
-						</button>
-					</div>
-				</form>
-
-				{error && <p className="message error">{error}</p>}
-			</section>
+					{error && <p className="message error">{error}</p>}
+				</section>
 			)}
 
 			<section className="projects-section">
@@ -245,6 +266,12 @@ export default function ProjectReportsPage() {
 					</div>
 				)}
 			</section>
+			<button
+				className="secondary-button"
+				type="button"
+				onClick={() => archiveProject(project)}>
+				Archive Project
+			</button>
 		</main>
 	);
 }

@@ -114,13 +114,33 @@ export default function ReportPage() {
 				return null;
 			}
 
-			const result = await response.json();
+			const responseText = await response.text();
+
+			let result: any = null;
+
+			if (responseText) {
+				try {
+					result = JSON.parse(responseText);
+				} catch {
+					if (!response.ok) {
+						throw new Error(
+							`Server error (${response.status}): ${responseText.slice(0, 300)}`,
+						);
+					}
+
+					throw new Error(
+						`Invalid server response (${response.status}). Expected JSON.`,
+					);
+				}
+			}
 
 			if (!response.ok) {
 				throw new Error(
-					typeof result.detail === "string"
+					typeof result?.detail === "string"
 						? result.detail
-						: "Please check the report details.",
+						: typeof result?.message === "string"
+							? result.message
+							: `Request failed (${response.status}).`,
 				);
 			}
 
@@ -230,7 +250,14 @@ export default function ReportPage() {
 				await request("", json({ notes: notes || null }));
 			}
 
-			apply(await request("/generate", { method: "POST" }));
+			await request("/generate", { method: "POST" });
+
+			// Fetch the latest persisted report.
+			const updatedReport: Report = await request("", {
+				cache: "no-store",
+			});
+
+			apply(updatedReport);
 			setView(1);
 			setSuccess("Report generated. Review and edit before approving.");
 		});
@@ -274,7 +301,11 @@ export default function ReportPage() {
 	const active = view ?? autoStep;
 	const steps = ["Notes & media", "Generate & edit", "Review & approve"];
 	const stepDone = [hasInput, Boolean(report.content), locked];
-	const stepEnabled = [true, hasInput || Boolean(report.content), Boolean(report.content)];
+	const stepEnabled = [
+		true,
+		hasInput || Boolean(report.content),
+		Boolean(report.content),
+	];
 	const notesChanged = notes !== (report.notes ?? "");
 
 	return (
@@ -300,7 +331,11 @@ export default function ReportPage() {
 					<li
 						key={label}
 						className={
-							index === active ? "current" : stepDone[index] ? "done" : undefined
+							index === active
+								? "current"
+								: stepDone[index]
+									? "done"
+									: undefined
 						}>
 						<button
 							type="button"
@@ -317,327 +352,335 @@ export default function ReportPage() {
 			{success && <p className="message success">{success}</p>}
 
 			{active === 0 && (
-			<>
-			<section className="panel">
-				<h2>Site notes</h2>
+				<>
+					<section className="panel">
+						<h2>Site notes</h2>
 
-				<div className="project-form">
-					<label className="full-width">
-						<textarea
-							rows={5}
-							disabled={locked}
-							value={notes}
-							onChange={(e) => setNotes(e.target.value)}
-							placeholder="Work done, crews, equipment, delays, safety..."
-						/>
-					</label>
-
-					{!locked && (
-						<div className="form-actions full-width">
-							{notesChanged && (
-								<span
-									className="hint"
-									style={{ marginRight: 12, alignSelf: "center" }}>
-									Unsaved changes
-								</span>
-							)}
-							<button
-								type="button"
-								className="secondary-button"
-								disabled={!!busy || !notesChanged}
-								onClick={saveNotes}>
-								{busy === "notes" ? "Saving..." : "Save notes"}
-							</button>
-						</div>
-					)}
-				</div>
-			</section>
-
-			<section className="panel">
-				<h2>Photos, video and audio ({report.media.length})</h2>
-
-				{!locked && (
-					<MediaCapture
-						disabled={!!busy}
-						onCapture={uploadFiles}
-					/>
-				)}
-
-				{!locked && (
-					<label
-						className={`dropzone${dragging ? " dragging" : ""}`}
-						onDragOver={(e) => {
-							e.preventDefault();
-							setDragging(true);
-						}}
-						onDragLeave={() => setDragging(false)}
-						onDrop={(e) => {
-							e.preventDefault();
-							setDragging(false);
-							uploadFiles(Array.from(e.dataTransfer.files));
-						}}>
-						<strong>
-							{busy === "upload"
-								? "Uploading..."
-								: "Drop files here or click to browse"}
-						</strong>
-						<small>Photos, video or audio voice notes (max 100 MB each)</small>
-						<input
-							type="file"
-							multiple
-							accept="image/jpeg,image/png,image/webp,image/gif,video/*,audio/*"
-							disabled={!!busy}
-							onChange={upload}
-						/>
-					</label>
-				)}
-
-				{report.media.length === 0 && locked && (
-					<p className="hint">No media was attached.</p>
-				)}
-
-				<div className="media-grid">
-					{report.media.map((m) => (
-						<article
-							className="project-card"
-							key={m.id}>
-							{m.kind === "photo" && (
-								// eslint-disable-next-line @next/next/no-img-element
-								<img
-									src={mediaUrl(m)}
-									alt={m.filename}
+						<div className="project-form">
+							<label className="full-width">
+								<textarea
+									rows={5}
+									disabled={locked}
+									value={notes}
+									onChange={(e) => setNotes(e.target.value)}
+									placeholder="Work done, crews, equipment, delays, safety..."
 								/>
-							)}
-							{m.kind === "video" && (
-								<video
-									src={mediaUrl(m)}
-									controls
-								/>
-							)}
-							{m.kind === "audio" && (
-								<audio
-									src={mediaUrl(m)}
-									controls
-								/>
-							)}
-
-							<p
-								className="media-name"
-								title={m.filename}>
-								{m.filename}
-							</p>
-							<p className="hint">
-								{m.kind} · {(m.size_bytes / 1024).toFixed(0)} KB
-							</p>
-
-							{m.kind === "video" && (
-								<>
-									<p className="hint">
-										{(m.processing_status === "pending" ||
-											m.processing_status === "processing") &&
-											"Analysing video (frames + audio)..."}
-										{m.processing_status === "done" &&
-											`Analysed · ${m.analysis?.observations.length ?? 0} observations`}
-										{m.processing_status === "failed" &&
-											`Failed: ${m.processing_error ?? "unknown error"}`}
-									</p>
-									{m.processing_status === "done" && m.analysis && (
-										<details>
-											<summary>Timeline</summary>
-											<ul>
-												{m.analysis.observations.map((o) => (
-													<li key={o.timestamp_sec}>
-														<strong>{clock(o.timestamp_sec)}</strong>{" "}
-														{o.observation}
-													</li>
-												))}
-											</ul>
-											{m.analysis.transcript && (
-												<p className="hint">Speech: {m.analysis.transcript}</p>
-											)}
-										</details>
-									)}
-									{!locked && m.processing_status === "failed" && (
-										<button
-											type="button"
-											className="secondary-button"
-											disabled={!!busy}
-											onClick={() => retryVideo(m)}>
-											Retry analysis
-										</button>
-									)}
-								</>
-							)}
+							</label>
 
 							{!locked && (
-								<div className="card-actions">
+								<div className="form-actions full-width">
+									{notesChanged && (
+										<span
+											className="hint"
+											style={{ marginRight: 12, alignSelf: "center" }}>
+											Unsaved changes
+										</span>
+									)}
 									<button
 										type="button"
 										className="secondary-button"
-										disabled={!!busy}
-										onClick={() => removeMedia(m)}>
-										Delete
+										disabled={!!busy || !notesChanged}
+										onClick={saveNotes}>
+										{busy === "notes" ? "Saving..." : "Save notes"}
 									</button>
 								</div>
 							)}
-						</article>
-					))}
-				</div>
-			</section>
+						</div>
+					</section>
 
-			<div className="step-nav">
-				<span />
-				<button
-					type="button"
-					disabled={!stepEnabled[1]}
-					onClick={() => setView(1)}>
-					Next: Generate →
-				</button>
-			</div>
-			</>
-			)}
+					<section className="panel">
+						<h2>Photos, video and audio ({report.media.length})</h2>
 
-			{active === 1 && (
-			<>
-			<section className="panel">
-				<h2>Structured report</h2>
-
-				{!locked && (
-					<div className="form-actions">
-						<button
-							type="button"
-							disabled={!!busy}
-							onClick={generate}>
-							{busy === "generate"
-								? "Generating..."
-								: report.content
-									? "Regenerate with AI"
-									: "Generate with AI"}
-						</button>
-					</div>
-				)}
-
-				{(report.content || locked) && (
-					<div className="project-form">
-						<label className="full-width">
-							Summary
-							<textarea
-								rows={3}
-								disabled={locked}
-								value={draft.summary}
-								onChange={(e) => setDraft({ ...draft, summary: e.target.value })}
+						{!locked && (
+							<MediaCapture
+								disabled={!!busy}
+								onCapture={uploadFiles}
 							/>
-						</label>
+						)}
 
-						{LIST_FIELDS.map(([key, label]) => (
+						{!locked && (
 							<label
-								className="full-width"
-								key={key}>
-								{label} (one per line)
-								<textarea
-									rows={3}
-									disabled={locked}
-									value={draft[key]}
-									onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
-								/>
-							</label>
-						))}
-
-						{report.transcript && (
-							<label className="full-width">
-								Voice transcript
-								<textarea
-									rows={4}
-									readOnly
-									value={report.transcript}
+								className={`dropzone${dragging ? " dragging" : ""}`}
+								onDragOver={(e) => {
+									e.preventDefault();
+									setDragging(true);
+								}}
+								onDragLeave={() => setDragging(false)}
+								onDrop={(e) => {
+									e.preventDefault();
+									setDragging(false);
+									uploadFiles(Array.from(e.dataTransfer.files));
+								}}>
+								<strong>
+									{busy === "upload"
+										? "Uploading..."
+										: "Drop files here or click to browse"}
+								</strong>
+								<small>
+									Photos, video or audio voice notes (max 100 MB each)
+								</small>
+								<input
+									type="file"
+									multiple
+									accept="image/jpeg,image/png,image/webp,image/gif,video/*,audio/*"
+									disabled={!!busy}
+									onChange={upload}
 								/>
 							</label>
 						)}
+
+						{report.media.length === 0 && locked && (
+							<p className="hint">No media was attached.</p>
+						)}
+
+						<div className="media-grid">
+							{report.media.map((m) => (
+								<article
+									className="project-card"
+									key={m.id}>
+									{m.kind === "photo" && (
+										// eslint-disable-next-line @next/next/no-img-element
+										<img
+											src={mediaUrl(m)}
+											alt={m.filename}
+										/>
+									)}
+									{m.kind === "video" && (
+										<video
+											src={mediaUrl(m)}
+											controls
+										/>
+									)}
+									{m.kind === "audio" && (
+										<audio
+											src={mediaUrl(m)}
+											controls
+										/>
+									)}
+
+									<p
+										className="media-name"
+										title={m.filename}>
+										{m.filename}
+									</p>
+									<p className="hint">
+										{m.kind} · {(m.size_bytes / 1024).toFixed(0)} KB
+									</p>
+
+									{m.kind === "video" && (
+										<>
+											<p className="hint">
+												{(m.processing_status === "pending" ||
+													m.processing_status === "processing") &&
+													"Analysing video (frames + audio)..."}
+												{m.processing_status === "done" &&
+													`Analysed · ${m.analysis?.observations.length ?? 0} observations`}
+												{m.processing_status === "failed" &&
+													`Failed: ${m.processing_error ?? "unknown error"}`}
+											</p>
+											{m.processing_status === "done" && m.analysis && (
+												<details>
+													<summary>Timeline</summary>
+													<ul>
+														{m.analysis.observations.map((o) => (
+															<li key={o.timestamp_sec}>
+																<strong>{clock(o.timestamp_sec)}</strong>{" "}
+																{o.observation}
+															</li>
+														))}
+													</ul>
+													{m.analysis.transcript && (
+														<p className="hint">
+															Speech: {m.analysis.transcript}
+														</p>
+													)}
+												</details>
+											)}
+											{!locked && m.processing_status === "failed" && (
+												<button
+													type="button"
+													className="secondary-button"
+													disabled={!!busy}
+													onClick={() => retryVideo(m)}>
+													Retry analysis
+												</button>
+											)}
+										</>
+									)}
+
+									{!locked && (
+										<div className="card-actions">
+											<button
+												type="button"
+												className="secondary-button"
+												disabled={!!busy}
+												onClick={() => removeMedia(m)}>
+												Delete
+											</button>
+										</div>
+									)}
+								</article>
+							))}
+						</div>
+					</section>
+
+					<div className="step-nav">
+						<span />
+						<button
+							type="button"
+							disabled={!stepEnabled[1]}
+							onClick={() => setView(1)}>
+							Next: Generate →
+						</button>
 					</div>
-				)}
+				</>
+			)}
 
-				{!report.content && !locked && (
-					<p>Add notes or media, then generate the report with AI.</p>
-				)}
-			</section>
+			{active === 1 && (
+				<>
+					<section className="panel">
+						<h2>Structured report</h2>
 
-			<div className="step-nav">
-				<button
-					type="button"
-					className="secondary-button"
-					onClick={() => setView(0)}>
-					← Back to media
-				</button>
-				<button
-					type="button"
-					disabled={!stepEnabled[2]}
-					onClick={() => setView(2)}>
-					Next: Review →
-				</button>
-			</div>
-			</>
+						{!locked && (
+							<div className="form-actions">
+								<button
+									type="button"
+									disabled={!!busy}
+									onClick={generate}>
+									{busy === "generate"
+										? "Generating..."
+										: report.content
+											? "Regenerate with AI"
+											: "Generate with AI"}
+								</button>
+							</div>
+						)}
+
+						{(report.content || locked) && (
+							<div className="project-form">
+								<label className="full-width">
+									Summary
+									<textarea
+										rows={3}
+										disabled={locked}
+										value={draft.summary}
+										onChange={(e) =>
+											setDraft({ ...draft, summary: e.target.value })
+										}
+									/>
+								</label>
+
+								{LIST_FIELDS.map(([key, label]) => (
+									<label
+										className="full-width"
+										key={key}>
+										{label} (one per line)
+										<textarea
+											rows={3}
+											disabled={locked}
+											value={draft[key]}
+											onChange={(e) =>
+												setDraft({ ...draft, [key]: e.target.value })
+											}
+										/>
+									</label>
+								))}
+
+								{report.transcript && (
+									<label className="full-width">
+										Voice transcript
+										<textarea
+											rows={4}
+											readOnly
+											value={report.transcript}
+										/>
+									</label>
+								)}
+							</div>
+						)}
+
+						{!report.content && !locked && (
+							<p>Add notes or media, then generate the report with AI.</p>
+						)}
+					</section>
+
+					<div className="step-nav">
+						<button
+							type="button"
+							className="secondary-button"
+							onClick={() => setView(0)}>
+							← Back to media
+						</button>
+						<button
+							type="button"
+							disabled={!stepEnabled[2]}
+							onClick={() => setView(2)}>
+							Next: Review →
+						</button>
+					</div>
+				</>
 			)}
 
 			{active === 2 && report.content && (
 				<>
-				<section className="panel">
-					<h2>Review</h2>
+					<section className="panel">
+						<h2>Review</h2>
 
-					{locked ? (
-						<p>
-							Approved by {report.approved_by} on{" "}
-							{report.approved_at
-								? new Date(report.approved_at).toLocaleString()
-								: ""}
-							.
-						</p>
-					) : (
-						<div className="project-form">
-							<label>
-								Approver name *
-								<input
-									value={approver}
-									minLength={2}
-									onChange={(e) => setApprover(e.target.value)}
-								/>
-							</label>
+						{locked ? (
+							<p>
+								Approved by {report.approved_by} on{" "}
+								{report.approved_at
+									? new Date(report.approved_at).toLocaleString()
+									: ""}
+								.
+							</p>
+						) : (
+							<div className="project-form">
+								<label>
+									Approver name *
+									<input
+										value={approver}
+										minLength={2}
+										onChange={(e) => setApprover(e.target.value)}
+									/>
+								</label>
 
-							<div className="form-actions full-width">
-								<button
-									type="button"
-									className="secondary-button"
-									disabled={!!busy}
-									onClick={saveContent}>
-									{busy === "save" ? "Saving..." : "Save edits"}
-								</button>
+								<div className="form-actions full-width">
+									<button
+										type="button"
+										className="secondary-button"
+										disabled={!!busy}
+										onClick={saveContent}>
+										{busy === "save" ? "Saving..." : "Save edits"}
+									</button>
 
-								<button
-									type="button"
-									disabled={!!busy || approver.trim().length < 2}
-									onClick={approve}>
-									{busy === "approve" ? "Approving..." : "Approve report"}
-								</button>
+									<button
+										type="button"
+										disabled={!!busy || approver.trim().length < 2}
+										onClick={approve}>
+										{busy === "approve" ? "Approving..." : "Approve report"}
+									</button>
+								</div>
 							</div>
-						</div>
-					)}
+						)}
 
-					<div className="card-actions">
-						<a
-							className="primary-link"
-							href={`${base}/pdf`}>
-							Download PDF
-						</a>
+						<div className="card-actions">
+							<a
+								className="primary-link"
+								href={`${base}/pdf`}>
+								Download PDF
+							</a>
+						</div>
+					</section>
+					<div className="step-nav">
+						<button
+							type="button"
+							className="secondary-button"
+							onClick={() => setView(1)}>
+							← Back to edit
+						</button>
+						<span />
 					</div>
-				</section>
-				<div className="step-nav">
-					<button
-						type="button"
-						className="secondary-button"
-						onClick={() => setView(1)}>
-						← Back to edit
-					</button>
-					<span />
-				</div>
 				</>
 			)}
 		</main>

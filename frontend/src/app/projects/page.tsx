@@ -124,30 +124,6 @@ export default function ProjectsPage() {
 		}
 	}
 
-	async function archiveProject(project: Project) {
-		if (!window.confirm(`Archive "${project.name}"?`)) {
-			return;
-		}
-
-		try {
-			const response = await fetch(
-				`${API}/api/v1/projects/${project.id}/archive`,
-				{ method: "POST" },
-			);
-
-			if (!response.ok) {
-				throw new Error("Could not archive project.");
-			}
-
-			setSuccess(`Project "${project.name}" archived.`);
-			await loadProjects();
-		} catch (err) {
-			setError(
-				err instanceof Error ? err.message : "Could not archive project.",
-			);
-		}
-	}
-
 	return (
 		<main className="page projects-page">
 			<Link
@@ -182,110 +158,109 @@ export default function ProjectsPage() {
 			</div>
 
 			{showForm && (
-			<section className="panel">
+				<section className="panel">
+					<form
+						onSubmit={handleSubmit}
+						className="project-form">
+						<label>
+							Project name *
+							<input
+								required
+								minLength={2}
+								value={form.name}
+								onChange={(e) => updateField("name", e.target.value)}
+								placeholder="Commercial Building A"
+							/>
+						</label>
 
-				<form
-					onSubmit={handleSubmit}
-					className="project-form">
-					<label>
-						Project name *
-						<input
-							required
-							minLength={2}
-							value={form.name}
-							onChange={(e) => updateField("name", e.target.value)}
-							placeholder="Commercial Building A"
-						/>
-					</label>
+						<label>
+							Project code *
+							<input
+								required
+								minLength={2}
+								pattern="[A-Za-z0-9_-]+"
+								value={form.code}
+								onChange={(e) => updateField("code", e.target.value)}
+								placeholder="PRJ-001"
+							/>
+						</label>
 
-					<label>
-						Project code *
-						<input
-							required
-							minLength={2}
-							pattern="[A-Za-z0-9_-]+"
-							value={form.code}
-							onChange={(e) => updateField("code", e.target.value)}
-							placeholder="PRJ-001"
-						/>
-					</label>
+						<label>
+							Client name *
+							<input
+								required
+								value={form.client_name}
+								onChange={(e) => updateField("client_name", e.target.value)}
+								placeholder="ABC Construction"
+							/>
+						</label>
 
-					<label>
-						Client name *
-						<input
-							required
-							value={form.client_name}
-							onChange={(e) => updateField("client_name", e.target.value)}
-							placeholder="ABC Construction"
-						/>
-					</label>
+						<label>
+							Project location *
+							<input
+								required
+								value={form.location}
+								onChange={(e) => updateField("location", e.target.value)}
+								placeholder="Little Rock, Arkansas"
+							/>
+						</label>
 
-					<label>
-						Project location *
-						<input
-							required
-							value={form.location}
-							onChange={(e) => updateField("location", e.target.value)}
-							placeholder="Little Rock, Arkansas"
-						/>
-					</label>
+						<label>
+							Project type *
+							<select
+								value={form.project_type}
+								onChange={(e) => updateField("project_type", e.target.value)}>
+								<option value="commercial">Commercial</option>
+								<option value="residential">Residential</option>
+								<option value="industrial">Industrial</option>
+								<option value="infrastructure">Infrastructure</option>
+								<option value="other">Other</option>
+							</select>
+						</label>
 
-					<label>
-						Project type *
-						<select
-							value={form.project_type}
-							onChange={(e) => updateField("project_type", e.target.value)}>
-							<option value="commercial">Commercial</option>
-							<option value="residential">Residential</option>
-							<option value="industrial">Industrial</option>
-							<option value="infrastructure">Infrastructure</option>
-							<option value="other">Other</option>
-						</select>
-					</label>
+						<label>
+							Start date *
+							<input
+								required
+								type="date"
+								value={form.start_date}
+								onChange={(e) => updateField("start_date", e.target.value)}
+							/>
+						</label>
 
-					<label>
-						Start date *
-						<input
-							required
-							type="date"
-							value={form.start_date}
-							onChange={(e) => updateField("start_date", e.target.value)}
-						/>
-					</label>
+						<label>
+							Expected completion
+							<input
+								type="date"
+								min={form.start_date || undefined}
+								value={form.expected_completion_date}
+								onChange={(e) =>
+									updateField("expected_completion_date", e.target.value)
+								}
+							/>
+						</label>
 
-					<label>
-						Expected completion
-						<input
-							type="date"
-							min={form.start_date || undefined}
-							value={form.expected_completion_date}
-							onChange={(e) =>
-								updateField("expected_completion_date", e.target.value)
-							}
-						/>
-					</label>
+						<label className="full-width">
+							Description
+							<textarea
+								rows={3}
+								value={form.description}
+								onChange={(e) => updateField("description", e.target.value)}
+								placeholder="Optional project description..."
+							/>
+						</label>
 
-					<label className="full-width">
-						Description
-						<textarea
-							rows={3}
-							value={form.description}
-							onChange={(e) => updateField("description", e.target.value)}
-							placeholder="Optional project description..."
-						/>
-					</label>
+						<div className="form-actions full-width">
+							<button
+								type="submit"
+								disabled={saving}>
+								{saving ? "Creating..." : "Create project"}
+							</button>
+						</div>
+					</form>
 
-					<div className="form-actions full-width">
-						<button
-							type="submit"
-							disabled={saving}>
-							{saving ? "Creating..." : "Create project"}
-						</button>
-					</div>
-				</form>
-
-				{error && <p className="message error">{error}</p>}
-			</section>
+					{error && <p className="message error">{error}</p>}
+				</section>
 			)}
 
 			<section className="projects-section">
@@ -344,12 +319,6 @@ export default function ProjectsPage() {
 										href={`/projects/${project.id}/reports`}>
 										Daily reports
 									</Link>
-									<button
-										className="secondary-button"
-										type="button"
-										onClick={() => archiveProject(project)}>
-										Archive
-									</button>
 								</div>
 							</article>
 						))}
