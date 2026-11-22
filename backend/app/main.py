@@ -11,7 +11,11 @@ from app.api.project import router as projects_router
 from app.api.report import router as reports_router
 from app.models.project import Project  # Register model
 from app.models.report import DailyReport, MediaFile  # Register models
-
+from app.models.project import Project
+from app.models.project_stage import ProjectStage
+from app.models.project_baseline_photo import ProjectBaselinePhoto
+from app.models.report import DailyReport, MediaFile
+from app.models.report_stage_assessment import ReportStageAssessment
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):

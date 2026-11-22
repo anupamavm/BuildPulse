@@ -20,28 +20,33 @@ export default function NavBar() {
 				(href === "/projects" && pathname.startsWith("/reports/"));
 
 	return (
-		<header className="navbar">
+		<header className="sticky top-0 z-10 border-b border-slate-200 bg-white/90 backdrop-blur">
 			<nav
-				className="navbar-inner"
+				className="mx-auto flex w-[calc(100%-40px)] max-w-[1000px] items-center justify-between gap-4 py-3 max-sm:flex-col max-sm:items-start max-sm:gap-1"
 				aria-label="Main">
 				<Link
-					className="navbar-brand"
+					className="font-bold no-underline"
 					href="/">
 					🏗️ Site Reporter
 				</Link>
 
-				<div className="navbar-links">
+				<div className="flex items-center gap-1.5">
 					{LINKS.map((link) => (
 						<Link
 							key={link.href}
 							href={link.href}
-							className={isActive(link.href) ? "active" : undefined}
+							className={
+								isActive(link.href)
+									? "rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white no-underline"
+									: "rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 no-underline hover:bg-slate-100"
+							}
 							aria-current={isActive(link.href) ? "page" : undefined}>
 							{link.label}
 						</Link>
 					))}
 
 					<a
+						className="rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 no-underline hover:bg-slate-100"
 						href={`${process.env.NEXT_PUBLIC_API_URL ?? ""}/docs`}
 						target="_blank"
 						rel="noreferrer">

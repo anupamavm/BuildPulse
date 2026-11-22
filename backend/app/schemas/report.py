@@ -1,3 +1,4 @@
+
 from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -34,6 +35,43 @@ class ApproveRequest(BaseModel):
     approved_by: str = Field(min_length=2, max_length=120)
 
 
+class StageSummaryRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    sequence: int
+    status: str
+
+
+class StageAssessmentRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    predicted_stage_id: int
+    confirmed_stage_id: int | None
+    predicted_stage: StageSummaryRead
+    confirmed_stage: StageSummaryRead | None = None
+
+    confidence_score: float | None
+    observations: list[str] = Field(default_factory=list)
+    progress_observations: list[str] = Field(default_factory=list)
+    evidence_media_ids: list[int] = Field(default_factory=list)
+
+    status: str
+    review_notes: str | None
+    reviewed_by: str | None
+    reviewed_at: datetime | None
+    created_at: datetime
+
+
+class StageAssessmentReviewRequest(BaseModel):
+    action: str = Field(pattern="^(confirm|correct|reject)$")
+    reviewed_by: str = Field(min_length=2, max_length=120)
+    corrected_stage_id: int | None = None
+    review_notes: str | None = Field(default=None, max_length=5000)
+
+
 class MediaRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -64,4 +102,6 @@ class ReportRead(BaseModel):
     approved_at: datetime | None
     created_at: datetime
     updated_at: datetime
+
     media: list[MediaRead] = Field(default_factory=list)
+    stage_assessments: list[StageAssessmentRead] = Field(default_factory=list)

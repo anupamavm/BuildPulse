@@ -1,3 +1,4 @@
+// reports/[id]/MediaCapture.tsx
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -98,7 +99,9 @@ export default function MediaCapture({ disabled, onCapture }: Props) {
 				}
 			})
 			.catch(() =>
-				setError("Permission denied or no device found. Allow access and retry."),
+				setError(
+					"Permission denied or no device found. Allow access and retry.",
+				),
 			);
 
 		return () => {
@@ -142,12 +145,21 @@ export default function MediaCapture({ disabled, onCapture }: Props) {
 		const isVideo = mode === "video";
 		const mimeType = pickMime(
 			isVideo
-				? ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"]
+				? [
+						"video/webm;codecs=vp9,opus",
+						"video/webm;codecs=vp8,opus",
+						"video/webm",
+						"video/mp4",
+					]
 				: ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"],
 		);
 
-		const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
-		const base = mimeType.split(";")[0] || (isVideo ? "video/webm" : "audio/webm");
+		const recorder = new MediaRecorder(
+			stream,
+			mimeType ? { mimeType } : undefined,
+		);
+		const base =
+			mimeType.split(";")[0] || (isVideo ? "video/webm" : "audio/webm");
 		const extension = base.split("/")[1] === "mp4" ? "mp4" : base.split("/")[1];
 
 		chunksRef.current = [];
@@ -159,9 +171,13 @@ export default function MediaCapture({ disabled, onCapture }: Props) {
 		recorder.onstop = () => {
 			const blob = new Blob(chunksRef.current, { type: base });
 			onCapture([
-				new File([blob], `${isVideo ? "video" : "voice"}-${stamp()}.${extension}`, {
-					type: base,
-				}),
+				new File(
+					[blob],
+					`${isVideo ? "video" : "voice"}-${stamp()}.${extension}`,
+					{
+						type: base,
+					},
+				),
 			]);
 			close();
 		};
@@ -176,12 +192,12 @@ export default function MediaCapture({ disabled, onCapture }: Props) {
 
 	if (!mode) {
 		return (
-			<div className="capture-bar">
+			<div className="flex flex-wrap gap-2">
 				{MODES.map((item) => (
 					<button
 						key={item.id}
 						type="button"
-						className="secondary-button"
+						className="min-h-10 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
 						disabled={disabled}
 						onClick={() => setMode(item.id)}>
 						{item.label}
@@ -192,29 +208,34 @@ export default function MediaCapture({ disabled, onCapture }: Props) {
 	}
 
 	return (
-		<div className="capture-panel">
+		<div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
 			{mode !== "voice" ? (
 				<video
 					ref={videoRef}
-					className="capture-preview"
+					className="max-h-96 w-full rounded-lg bg-black object-contain"
 					autoPlay
 					playsInline
 					muted
 				/>
 			) : (
-				<div className={`capture-mic${recording ? " live" : ""}`}>🎙</div>
+				<div className={`mx-auto flex h-24 w-24 items-center justify-center rounded-full text-4xl ${
+					recording
+						? "animate-pulse bg-red-100 text-red-700 ring-4 ring-red-200"
+						: "bg-slate-200 text-slate-600"
+				}`}>🎙</div>
 			)}
 
-			{error && <p className="message error">{error}</p>}
+			{error && <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
 
 			{recording && (
-				<p className="capture-timer">● REC {formatTime(seconds)}</p>
+				<p className="text-center text-sm font-semibold text-red-700">● REC {formatTime(seconds)}</p>
 			)}
 
-			<div className="capture-bar">
+			<div className="flex flex-wrap gap-2">
 				{mode === "photo" && (
 					<button
 						type="button"
+						className="min-h-10 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
 						disabled={disabled || !!error}
 						onClick={takePhoto}>
 						Capture
@@ -224,6 +245,7 @@ export default function MediaCapture({ disabled, onCapture }: Props) {
 				{mode !== "photo" && !recording && (
 					<button
 						type="button"
+						className="min-h-10 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
 						disabled={disabled || !!error}
 						onClick={startRecording}>
 						Start recording
@@ -233,6 +255,7 @@ export default function MediaCapture({ disabled, onCapture }: Props) {
 				{recording && (
 					<button
 						type="button"
+						className="min-h-10 rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-800"
 						onClick={stopRecording}>
 						Stop &amp; save
 					</button>
@@ -241,7 +264,7 @@ export default function MediaCapture({ disabled, onCapture }: Props) {
 				{mode !== "voice" && !recording && (
 					<button
 						type="button"
-						className="secondary-button"
+						className="min-h-10 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
 						onClick={() =>
 							setFacing((f) => (f === "environment" ? "user" : "environment"))
 						}>
@@ -251,7 +274,7 @@ export default function MediaCapture({ disabled, onCapture }: Props) {
 
 				<button
 					type="button"
-					className="secondary-button"
+					className="min-h-10 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
 					onClick={close}>
 					{mode === "photo" ? "Done" : "Cancel"}
 				</button>

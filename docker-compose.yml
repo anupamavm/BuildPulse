@@ -73,7 +73,6 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-
   db:
     image: postgres:16-alpine
     environment:
@@ -81,7 +80,7 @@ services:
       POSTGRES_USER: reporter
       POSTGRES_PASSWORD: reporter_dev_password
     ports:
-      - target: 5432
+      - "5432:5432" # host:container
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:

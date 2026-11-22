@@ -1,3 +1,4 @@
+// reports/[id]/page.tsx
 "use client";
 
 import { ChangeEvent, useCallback, useEffect, useState } from "react";
@@ -51,6 +52,12 @@ type Report = {
 	approved_by: string | null;
 	approved_at: string | null;
 	media: Media[];
+};
+
+const reportStatusStyles: Record<Report["status"], string> = {
+	draft: "bg-slate-100 text-slate-700",
+	generated: "bg-blue-100 text-blue-800",
+	approved: "bg-emerald-100 text-emerald-800",
 };
 
 type Draft = { summary: string } & Record<ListKey, string>;
@@ -287,8 +294,8 @@ export default function ReportPage() {
 
 	if (!report) {
 		return (
-			<main className="page projects-page">
-				{error ? <p className="message error">{error}</p> : <p>Loading...</p>}
+			<main className="mx-auto my-10 w-[calc(100%-2rem)] max-w-5xl space-y-4 sm:w-[calc(100%-3rem)]">
+				{error ? <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p> : <p className="text-sm text-slate-600">Loading...</p>}
 			</main>
 		);
 	}
@@ -309,36 +316,37 @@ export default function ReportPage() {
 	const notesChanged = notes !== (report.notes ?? "");
 
 	return (
-		<main className="page projects-page">
+		<main className="mx-auto my-10 w-[calc(100%-2rem)] max-w-5xl space-y-5 sm:w-[calc(100%-3rem)]">
 			<Link
-				className="back-link"
+				className="inline-flex items-center text-sm font-semibold text-blue-700 hover:text-blue-900"
 				href={`/projects/${report.project_id}/reports`}>
 				← Reports
 			</Link>
 
-			<div className="eyebrow">DAILY REPORT</div>
-			<h1>{report.report_date}</h1>
-			<p className="intro">
+			<div className="text-xs font-bold tracking-[0.12em] text-slate-500">DAILY REPORT</div>
+			<h1 className="text-3xl font-bold tracking-tight text-slate-900">{report.report_date}</h1>
+			<p className="text-sm text-slate-600">
 				{report.author_name}
 				{report.weather ? ` · ${report.weather}` : ""} ·{" "}
-				<span className={`project-status ${report.status}`}>
+				<span className={`rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${reportStatusStyles[report.status]}`}>
 					{report.status}
 				</span>
 			</p>
 
-			<ol className="stepper">
+			<ol className="grid gap-2 sm:grid-cols-3">
 				{steps.map((label, index) => (
 					<li
 						key={label}
-						className={
+						className={`rounded-lg border ${
 							index === active
-								? "current"
+								? "border-blue-200 bg-blue-50 text-blue-800"
 								: stepDone[index]
-									? "done"
-									: undefined
-						}>
+									? "border-emerald-200 bg-emerald-50 text-emerald-800"
+									: "border-slate-200 bg-white text-slate-500"
+						}`}>
 						<button
 							type="button"
+							className="w-full rounded-lg px-3 py-3 text-left text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50"
 							disabled={!stepEnabled[index]}
 							onClick={() => setView(index)}>
 							{stepDone[index] && index !== active ? "✓ " : `${index + 1}. `}
@@ -348,17 +356,18 @@ export default function ReportPage() {
 				))}
 			</ol>
 
-			{error && <p className="message error">{error}</p>}
-			{success && <p className="message success">{success}</p>}
+			{error && <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
+			{success && <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{success}</p>}
 
 			{active === 0 && (
 				<>
-					<section className="panel">
-						<h2>Site notes</h2>
+					<section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+						<h2 className="text-lg font-semibold text-slate-900">Site notes</h2>
 
-						<div className="project-form">
-							<label className="full-width">
+						<div className="space-y-3">
+							<label className="block text-sm font-medium text-slate-700">
 								<textarea
+									className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-50"
 									rows={5}
 									disabled={locked}
 									value={notes}
@@ -368,17 +377,17 @@ export default function ReportPage() {
 							</label>
 
 							{!locked && (
-								<div className="form-actions full-width">
+								<div className="flex flex-wrap items-center justify-end gap-3">
 									{notesChanged && (
 										<span
-											className="hint"
+											className="text-sm text-slate-500"
 											style={{ marginRight: 12, alignSelf: "center" }}>
 											Unsaved changes
 										</span>
 									)}
 									<button
 										type="button"
-										className="secondary-button"
+										className="min-h-10 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
 										disabled={!!busy || !notesChanged}
 										onClick={saveNotes}>
 										{busy === "notes" ? "Saving..." : "Save notes"}
@@ -388,8 +397,8 @@ export default function ReportPage() {
 						</div>
 					</section>
 
-					<section className="panel">
-						<h2>Photos, video and audio ({report.media.length})</h2>
+					<section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+						<h2 className="text-lg font-semibold text-slate-900">Photos, video and audio ({report.media.length})</h2>
 
 						{!locked && (
 							<MediaCapture
@@ -400,7 +409,11 @@ export default function ReportPage() {
 
 						{!locked && (
 							<label
-								className={`dropzone${dragging ? " dragging" : ""}`}
+								className={`flex cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed px-5 py-8 text-center transition ${
+									dragging
+										? "border-blue-500 bg-blue-50"
+										: "border-slate-300 bg-slate-50 hover:border-blue-400 hover:bg-blue-50"
+								}`}
 								onDragOver={(e) => {
 									e.preventDefault();
 									setDragging(true);
@@ -411,12 +424,12 @@ export default function ReportPage() {
 									setDragging(false);
 									uploadFiles(Array.from(e.dataTransfer.files));
 								}}>
-								<strong>
+								<strong className="text-sm font-semibold text-slate-900">
 									{busy === "upload"
 										? "Uploading..."
 										: "Drop files here or click to browse"}
 								</strong>
-								<small>
+								<small className="text-xs text-slate-500">
 									Photos, video or audio voice notes (max 100 MB each)
 								</small>
 								<input
@@ -424,52 +437,56 @@ export default function ReportPage() {
 									multiple
 									accept="image/jpeg,image/png,image/webp,image/gif,video/*,audio/*"
 									disabled={!!busy}
+									className="sr-only"
 									onChange={upload}
 								/>
 							</label>
 						)}
 
 						{report.media.length === 0 && locked && (
-							<p className="hint">No media was attached.</p>
+							<p className="text-sm text-slate-500">No media was attached.</p>
 						)}
 
-						<div className="media-grid">
+						<div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
 							{report.media.map((m) => (
 								<article
-									className="project-card"
+									className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
 									key={m.id}>
 									{m.kind === "photo" && (
 										// eslint-disable-next-line @next/next/no-img-element
 										<img
 											src={mediaUrl(m)}
 											alt={m.filename}
+											className="mb-3 aspect-video w-full rounded-lg bg-slate-100 object-cover"
 										/>
 									)}
 									{m.kind === "video" && (
 										<video
 											src={mediaUrl(m)}
 											controls
+											className="mb-3 aspect-video w-full rounded-lg bg-black"
 										/>
 									)}
 									{m.kind === "audio" && (
 										<audio
 											src={mediaUrl(m)}
 											controls
+											className="mb-3 w-full"
 										/>
 									)}
 
 									<p
-										className="media-name"
+										className="truncate text-sm font-semibold text-slate-900"
 										title={m.filename}>
 										{m.filename}
 									</p>
-									<p className="hint">
+									<p className="mt-1 text-xs text-slate-500">
 										{m.kind} · {(m.size_bytes / 1024).toFixed(0)} KB
 									</p>
 
 									{m.kind === "video" && (
 										<>
-											<p className="hint">
+											<p className="mt-2 text-xs text-slate-500">
 												{(m.processing_status === "pending" ||
 													m.processing_status === "processing") &&
 													"Analysing video (frames + audio)..."}
@@ -479,9 +496,9 @@ export default function ReportPage() {
 													`Failed: ${m.processing_error ?? "unknown error"}`}
 											</p>
 											{m.processing_status === "done" && m.analysis && (
-												<details>
-													<summary>Timeline</summary>
-													<ul>
+												<details className="mt-2 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+													<summary className="cursor-pointer font-semibold">Timeline</summary>
+													<ul className="mt-2 list-disc space-y-1 pl-5 text-xs">
 														{m.analysis.observations.map((o) => (
 															<li key={o.timestamp_sec}>
 																<strong>{clock(o.timestamp_sec)}</strong>{" "}
@@ -490,7 +507,7 @@ export default function ReportPage() {
 														))}
 													</ul>
 													{m.analysis.transcript && (
-														<p className="hint">
+														<p className="mt-2 text-xs text-slate-500">
 															Speech: {m.analysis.transcript}
 														</p>
 													)}
@@ -499,7 +516,7 @@ export default function ReportPage() {
 											{!locked && m.processing_status === "failed" && (
 												<button
 													type="button"
-													className="secondary-button"
+													className="mt-3 min-h-9 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
 													disabled={!!busy}
 													onClick={() => retryVideo(m)}>
 													Retry analysis
@@ -509,10 +526,10 @@ export default function ReportPage() {
 									)}
 
 									{!locked && (
-										<div className="card-actions">
+										<div className="mt-3 flex justify-end border-t border-slate-100 pt-3">
 											<button
 												type="button"
-												className="secondary-button"
+												className="min-h-9 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
 												disabled={!!busy}
 												onClick={() => removeMedia(m)}>
 												Delete
@@ -524,10 +541,11 @@ export default function ReportPage() {
 						</div>
 					</section>
 
-					<div className="step-nav">
+					<div className="flex justify-between gap-3">
 						<span />
 						<button
 							type="button"
+							className="min-h-10 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
 							disabled={!stepEnabled[1]}
 							onClick={() => setView(1)}>
 							Next: Generate →
@@ -538,13 +556,14 @@ export default function ReportPage() {
 
 			{active === 1 && (
 				<>
-					<section className="panel">
-						<h2>Structured report</h2>
+					<section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+						<h2 className="text-lg font-semibold text-slate-900">Structured report</h2>
 
 						{!locked && (
-							<div className="form-actions">
+							<div className="flex flex-wrap gap-3">
 								<button
 									type="button"
+									className="min-h-10 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
 									disabled={!!busy}
 									onClick={generate}>
 									{busy === "generate"
@@ -557,10 +576,11 @@ export default function ReportPage() {
 						)}
 
 						{(report.content || locked) && (
-							<div className="project-form">
-								<label className="full-width">
+							<div className="grid gap-4 sm:grid-cols-2">
+								<label className="block space-y-1.5 text-sm font-medium text-slate-700 sm:col-span-2">
 									Summary
 									<textarea
+										className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-50"
 										rows={3}
 										disabled={locked}
 										value={draft.summary}
@@ -572,10 +592,11 @@ export default function ReportPage() {
 
 								{LIST_FIELDS.map(([key, label]) => (
 									<label
-										className="full-width"
+										className="block space-y-1.5 text-sm font-medium text-slate-700"
 										key={key}>
 										{label} (one per line)
 										<textarea
+											className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-50"
 											rows={3}
 											disabled={locked}
 											value={draft[key]}
@@ -587,9 +608,10 @@ export default function ReportPage() {
 								))}
 
 								{report.transcript && (
-									<label className="full-width">
+									<label className="block space-y-1.5 text-sm font-medium text-slate-700 sm:col-span-2">
 										Voice transcript
 										<textarea
+											className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-700 outline-none"
 											rows={4}
 											readOnly
 											value={report.transcript}
@@ -600,19 +622,20 @@ export default function ReportPage() {
 						)}
 
 						{!report.content && !locked && (
-							<p>Add notes or media, then generate the report with AI.</p>
+							<p className="text-sm text-slate-600">Add notes or media, then generate the report with AI.</p>
 						)}
 					</section>
 
-					<div className="step-nav">
+					<div className="flex justify-between gap-3">
 						<button
 							type="button"
-							className="secondary-button"
+							className="min-h-10 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
 							onClick={() => setView(0)}>
 							← Back to media
 						</button>
 						<button
 							type="button"
+							className="min-h-10 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
 							disabled={!stepEnabled[2]}
 							onClick={() => setView(2)}>
 							Next: Review →
@@ -623,11 +646,11 @@ export default function ReportPage() {
 
 			{active === 2 && report.content && (
 				<>
-					<section className="panel">
-						<h2>Review</h2>
+					<section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+						<h2 className="text-lg font-semibold text-slate-900">Review</h2>
 
 						{locked ? (
-							<p>
+							<p className="text-sm text-slate-700">
 								Approved by {report.approved_by} on{" "}
 								{report.approved_at
 									? new Date(report.approved_at).toLocaleString()
@@ -635,20 +658,21 @@ export default function ReportPage() {
 								.
 							</p>
 						) : (
-							<div className="project-form">
-								<label>
+							<div className="grid gap-4 sm:grid-cols-2">
+								<label className="block space-y-1.5 text-sm font-medium text-slate-700">
 									Approver name *
 									<input
+										className="min-h-11 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
 										value={approver}
 										minLength={2}
 										onChange={(e) => setApprover(e.target.value)}
 									/>
 								</label>
 
-								<div className="form-actions full-width">
+								<div className="flex flex-wrap gap-3 sm:col-span-2">
 									<button
 										type="button"
-										className="secondary-button"
+										className="min-h-10 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
 										disabled={!!busy}
 										onClick={saveContent}>
 										{busy === "save" ? "Saving..." : "Save edits"}
@@ -656,6 +680,7 @@ export default function ReportPage() {
 
 									<button
 										type="button"
+										className="min-h-10 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
 										disabled={!!busy || approver.trim().length < 2}
 										onClick={approve}>
 										{busy === "approve" ? "Approving..." : "Approve report"}
@@ -664,18 +689,18 @@ export default function ReportPage() {
 							</div>
 						)}
 
-						<div className="card-actions">
+						<div className="flex justify-end border-t border-slate-100 pt-3">
 							<a
-								className="primary-link"
+								className="inline-flex min-h-10 items-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
 								href={`${base}/pdf`}>
 								Download PDF
 							</a>
 						</div>
 					</section>
-					<div className="step-nav">
+					<div className="flex justify-between gap-3">
 						<button
 							type="button"
-							className="secondary-button"
+							className="min-h-10 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
 							onClick={() => setView(1)}>
 							← Back to edit
 						</button>
