@@ -56,6 +56,7 @@ export default function NavBar() {
 		{ href: "/admin/templates", label: "Templates", show: can.manageTemplates },
 		{ href: "/admin/clients", label: "Clients", show: can.manageClients },
 		{ href: "/admin/users", label: "People", show: can.manageUsers },
+		{ href: "/admin/digest", label: "Daily email", show: can.manageDigest },
 	];
 
 	const isActive = (href: string) =>

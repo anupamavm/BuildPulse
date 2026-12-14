@@ -14,7 +14,7 @@ from fastapi import (
     status,
 )
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 from starlette.responses import Response
@@ -22,6 +22,7 @@ from starlette.responses import Response
 from app.api.deps import (
     MANAGERS,
     PROJECT_CREATORS,
+    SUPER_ADMIN,
     SUPERVISOR,
     can_access_project,
     ensure_can_edit_project,
@@ -36,8 +37,9 @@ from app.models.user import Client, ProjectMember, User, UserRole
 from app.schemas.account import UserBrief
 from app.models.project import Project, ProjectStatus
 from app.models.project_baseline_photo import ProjectBaselinePhoto
+from app.models.procurement import Material, MaterialOrder
 from app.models.project_stage import ProjectStage
-from app.models.report import DailyReport, ReportStatus
+from app.models.report import DailyReport, MediaFile, ReportStatus
 from app.schemas.project import (
     ProjectCreate,
     ProjectRead,
@@ -107,6 +109,33 @@ def _assignable_members(db: Session, user_ids: list[int]) -> list[User]:
     return users
 
 
+SUPERVISOR_REQUIRED = "Assign at least one site supervisor to the project."
+
+
+def _require_supervisor(members: list[User]) -> None:
+    if not any(member.role == UserRole.SUPERVISOR for member in members):
+        raise HTTPException(status_code=422, detail=SUPERVISOR_REQUIRED)
+
+
+def _check_materials(db: Session, material_ids: set[int]) -> None:
+    if not material_ids:
+        return
+
+    found = set(
+        db.scalars(
+            select(Material.id).where(
+                Material.id.in_(material_ids), Material.is_active.is_(True)
+            )
+        ).all()
+    )
+
+    if found != material_ids:
+        raise HTTPException(
+            status_code=422,
+            detail="A material in the plan no longer exists. Remove it and try again.",
+        )
+
+
 @router.post(
     "",
     response_model=ProjectRead,
@@ -117,7 +146,7 @@ def create_project(
     user: User = Depends(require_roles(*PROJECT_CREATORS)),
     db: Session = Depends(get_db),
 ):
-    project_data = payload.model_dump(exclude={"stages", "member_ids"})
+    project_data = payload.model_dump(exclude={"stages", "member_ids", "materials"})
 
     client = _resolve_client(db, payload.client_id)
     project_data["client_name"] = (
@@ -137,6 +166,8 @@ def create_project(
         member_ids.add(user.id)
 
     members = _assignable_members(db, list(member_ids))
+    _require_supervisor(members)
+    _check_materials(db, {item.material_id for item in payload.materials})
 
     db.add(project)
 
@@ -145,6 +176,20 @@ def create_project(
         db.add_all(
             ProjectMember(project_id=project.id, user_id=member.id)
             for member in members
+        )
+
+        stage_ids = {stage.sequence: stage.id for stage in project.stages}
+        db.add_all(
+            MaterialOrder(
+                project_id=project.id,
+                stage_id=stage_ids.get(item.stage_sequence),
+                material_id=item.material_id,
+                quantity=item.quantity,
+                notes=(item.notes or "").strip() or None,
+                status="planned",
+                created_by_id=user.id,
+            )
+            for item in payload.materials
         )
         db.commit()
         db.refresh(project)
@@ -328,6 +373,47 @@ def archive_project(
     db.refresh(project)
 
     return project
+
+
+@router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_project(
+    project_id: int,
+    confirm: str = Query(description="The project code, to confirm."),
+    _: User = Depends(require_roles(SUPER_ADMIN)),
+    db: Session = Depends(get_db),
+):
+    """Permanently delete a project with its reports, media and orders."""
+    project = db.get(Project, project_id)
+
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found.")
+
+    if confirm.strip() != project.code:
+        raise HTTPException(
+            status_code=422, detail="Type the project code to confirm."
+        )
+
+    report_ids = select(DailyReport.id).where(DailyReport.project_id == project_id)
+    object_keys = list(
+        db.scalars(
+            select(MediaFile.object_key).where(MediaFile.report_id.in_(report_ids))
+        ).all()
+    ) + [photo.object_key for photo in project.baseline_photos]
+
+    # Reports first: their stage assessments block deleting the stages.
+    # Media and assessments go with them (ON DELETE CASCADE).
+    db.execute(delete(DailyReport).where(DailyReport.project_id == project_id))
+    db.delete(project)
+    db.commit()
+
+    for key in object_keys:
+        try:
+            storage.delete(key)
+        except Exception:
+            # The records are gone; a leftover file is only wasted space.
+            logger.warning("Could not delete %s from object storage.", key)
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(
@@ -570,6 +656,7 @@ def set_members(
         wanted.add(user.id)
 
     members = _assignable_members(db, list(wanted))
+    _require_supervisor(members)
 
     current = {
         member.user_id: member

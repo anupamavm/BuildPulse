@@ -47,7 +47,13 @@ export default function ProjectTeam({ projectId, canEdit, currentUserId }: { pro
 		}
 	}
 
+	const hasSupervisor = directory.some((person) => person.role === "supervisor" && selected.includes(person.id));
+
 	async function save() {
+		if (!hasSupervisor) {
+			setError("Keep at least one site supervisor on the project.");
+			return;
+		}
 		setBusy(true);
 		setError("");
 		try {
@@ -66,7 +72,7 @@ export default function ProjectTeam({ projectId, canEdit, currentUserId }: { pro
 	}
 
 	return (
-		<section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+		<section id="team" className="scroll-mt-20 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
 			<div className="flex items-center justify-between gap-2">
 				<h2 className="text-lg font-semibold">Team</h2>
 				{canEdit && !editing && <button type="button" className={btnLink} onClick={startEdit}>Manage team</button>}
@@ -96,13 +102,16 @@ export default function ProjectTeam({ projectId, canEdit, currentUserId }: { pro
 						})}
 						{directory.length === 0 && <p className="text-sm text-slate-500">No supervisors or employees exist yet.</p>}
 					</div>
+					<p className={`text-xs ${hasSupervisor ? "text-slate-500" : "font-semibold text-amber-700"}`}>
+						Every project needs at least one site supervisor.
+					</p>
 					<div className="flex gap-2">
 						<button type="button" className={btnPrimary} disabled={busy} onClick={save}>{busy ? "Saving…" : "Save team"}</button>
 						<button type="button" className={btnSecondary} onClick={() => setEditing(false)}>Cancel</button>
 					</div>
 				</div>
 			) : members.length === 0 ? (
-				<p className="mt-2 text-sm text-slate-500">Nobody is assigned yet. Admins can always see the project.</p>
+				<p className="mt-2 text-sm text-amber-700">Nobody is assigned yet. Add a site supervisor so reports can be written.</p>
 			) : (
 				<ul className="mt-3 grid gap-2 sm:grid-cols-2">
 					{members.map((member) => (

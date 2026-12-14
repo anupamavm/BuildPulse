@@ -9,7 +9,7 @@ import { errorBox } from "./ui";
 export type Notification = {
 	id: string;
 	severity: "overdue" | "warning" | "info";
-	kind: "order" | "delivery" | "report" | "stage";
+	kind: "order" | "delivery" | "report" | "stage" | "project";
 	title: string;
 	detail: string;
 	link: string;
@@ -24,7 +24,7 @@ const SEVERITY = {
 	info: { dot: "bg-blue-400", label: "Coming up" },
 };
 
-const ICONS = { order: "📦", delivery: "🚚", report: "📝", stage: "🧱" };
+const ICONS = { order: "📦", delivery: "🚚", report: "📝", stage: "🧱", project: "👷" };
 
 export function useNotifications() {
 	const [items, setItems] = useState<Notification[] | null>(null);

@@ -147,7 +147,7 @@ def update_user(
             raise HTTPException(409, "A user with this email already exists.")
 
     for field, value in changes.items():
-        if value is None and field in ("email", "full_name", "role", "is_active"):
+        if value is None and field in ("email", "full_name", "role", "is_active", "receive_digest"):
             continue
         if isinstance(value, str):
             value = value.strip() or None

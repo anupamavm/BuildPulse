@@ -101,6 +101,17 @@ class ProjectBaselinePhotoRead(BaseModel):
     created_at: datetime
 
 
+class ProjectMaterialPlan(BaseModel):
+    """A material to order for the new project (usually from its template)."""
+
+    material_id: int
+    quantity: float = Field(gt=0, le=1_000_000_000)
+    # Sequence of the stage it is needed for; its planned start is the
+    # needed-on-site date.
+    stage_sequence: int | None = Field(default=None, ge=1)
+    notes: str | None = Field(default=None, max_length=2000)
+
+
 class ProjectCreate(BaseModel):
     name: str = Field(min_length=2, max_length=160)
     code: str = Field(
@@ -123,8 +134,12 @@ class ProjectCreate(BaseModel):
 
     stages: list[ProjectStageCreate] = Field(min_length=1)
 
-    # Supervisors and employees to assign straight away.
+    # Supervisors and employees to assign straight away. At least one
+    # supervisor is required (a supervisor creating it is added for them).
     member_ids: list[int] = Field(default_factory=list, max_length=200)
+
+    # Planned material orders to create with the project.
+    materials: list[ProjectMaterialPlan] = Field(default_factory=list, max_length=500)
 
     @model_validator(mode="after")
     def validate_dates_and_stages(self):
@@ -141,6 +156,10 @@ class ProjectCreate(BaseModel):
 
         if len(sequences) != len(set(sequences)):
             raise ValueError("Stage sequence numbers must be unique.")
+
+        for item in self.materials:
+            if item.stage_sequence is not None and item.stage_sequence not in sequences:
+                raise ValueError("A material is linked to a stage that is not in the plan.")
 
         return self
 

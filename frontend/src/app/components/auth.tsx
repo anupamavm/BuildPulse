@@ -16,6 +16,7 @@ export type User = {
 	role: UserRole;
 	is_active: boolean;
 	must_change_password: boolean;
+	receive_digest: boolean;
 	last_login_at: string | null;
 	created_at: string;
 };
@@ -41,9 +42,11 @@ export function permissionsFor(role: UserRole | undefined) {
 		approveReports: manager,
 		createProjects: manager || role === "supervisor",
 		editProjects: manager || role === "supervisor",
-		writeReports: role === "super_admin" || role === "supervisor",
+		writeReports: manager || role === "supervisor",
 		readReports: manager || role === "supervisor",
 		archiveProjects: manager,
+		deleteProjects: role === "super_admin",
+		manageDigest: manager,
 	};
 }
 

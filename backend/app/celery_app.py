@@ -15,4 +15,12 @@ celery.conf.update(
     result_serializer="json",
     timezone="UTC",
     enable_utc=True,
+    # Needs the "beat" service (docker-compose.yml). The task itself checks
+    # the send time and timezone admins set in the app.
+    beat_schedule={
+        "daily-summary-check": {
+            "task": "app.tasks.send_daily_digest_if_due",
+            "schedule": 300.0,
+        },
+    },
 )

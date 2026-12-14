@@ -13,3 +13,4 @@ from app.models.procurement import (  # noqa: F401
     OutboundEmail,
     Vendor,
 )
+from app.models.digest import AppSetting, DigestRecipient, DigestRun  # noqa: F401

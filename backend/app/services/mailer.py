@@ -21,8 +21,9 @@ def send_email(
     body: str,
     cc: list[str] | None = None,
     reply_to: str | None = None,
+    html: str | None = None,
 ) -> str:
-    """Send a plain-text email and return its Message-ID."""
+    """Send an email (plain text, plus HTML if given); return its Message-ID."""
     if not is_configured():
         raise MailNotConfigured(
             "Email is not set up. Add SMTP_HOST and MAIL_FROM to .env."
@@ -40,6 +41,8 @@ def send_email(
     message_id = make_msgid(domain=settings.mail_from.split("@")[-1])
     message["Message-ID"] = message_id
     message.set_content(body)
+    if html:
+        message.add_alternative(html, subtype="html")
 
     context = ssl.create_default_context()
 

@@ -83,6 +83,27 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+
+  # Starts scheduled jobs (the daily summary check every 5 minutes). Run
+  # exactly one of these; the worker does the actual sending.
+  beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: celery -A app.celery_app.celery beat --loglevel=info --schedule /tmp/celerybeat-schedule
+    volumes:
+      - ./backend:/app
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://reporter:reporter_dev_password@db:5432/construction_reporter
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      api:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
   db:
     image: postgres:16-alpine
     environment:

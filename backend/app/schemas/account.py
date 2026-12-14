@@ -16,6 +16,7 @@ class UserRead(BaseModel):
     role: UserRole
     is_active: bool
     must_change_password: bool
+    receive_digest: bool = True
     last_login_at: datetime | None
     created_at: datetime
 
@@ -49,6 +50,12 @@ class UserUpdate(BaseModel):
     job_title: str | None = Field(default=None, max_length=120)
     role: UserRole | None = None
     is_active: bool | None = None
+    # Daily summary email (admins only).
+    receive_digest: bool | None = None
+
+
+class PreferencesUpdate(BaseModel):
+    receive_digest: bool
 
 
 class PasswordReset(BaseModel):

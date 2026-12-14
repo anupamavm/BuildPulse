@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../../components/api";
 import { useAuth } from "../../components/auth";
@@ -129,6 +129,9 @@ export default function ProjectDetailsPage() {
 	const params = useParams();
 	const projectId = params.id as string;
 	const { user, can } = useAuth();
+	const router = useRouter();
+	const [deleting, setDeleting] = useState(false);
+	const [deleteError, setDeleteError] = useState("");
 
 	const [project, setProject] = useState<Project | null>(null);
 	const [loading, setLoading] = useState(true);
@@ -626,6 +629,43 @@ export default function ProjectDetailsPage() {
 					</Link>
 				)}
 			</div>
+			{can.deleteProjects && (
+				<section className="rounded-2xl border border-red-200 bg-white p-5 sm:p-6">
+					<h2 className="text-lg font-semibold text-red-800">Delete project</h2>
+					<p className="mt-1 text-sm text-slate-600">
+						Permanently removes the project with its stages, daily reports, photos, videos and
+						material orders. This can&apos;t be undone. To keep the history, archive it instead.
+					</p>
+					{deleteError && <p className="mt-2 text-sm text-red-700" role="alert">{deleteError}</p>}
+					<button
+						type="button"
+						disabled={deleting}
+						className="mt-3 inline-flex min-h-10 items-center rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+						onClick={async () => {
+							const typed = window.prompt(`This deletes ${project.name} and everything in it. Type the project code (${project.code}) to confirm.`);
+							if (typed === null) return;
+							if (typed.trim() !== project.code) {
+								setDeleteError("The code didn't match, so nothing was deleted.");
+								return;
+							}
+							setDeleting(true);
+							setDeleteError("");
+							try {
+								const response = await apiFetch(`${API}/api/v1/projects/${project.id}?confirm=${encodeURIComponent(project.code)}`, { method: "DELETE" });
+								if (!response.ok) {
+									const data = await response.json().catch(() => ({}));
+									throw new Error(typeof data.detail === "string" ? data.detail : "Could not delete the project.");
+								}
+								router.replace("/projects");
+							} catch (err) {
+								setDeleteError(err instanceof Error ? err.message : "Could not delete the project.");
+								setDeleting(false);
+							}
+						}}>
+						{deleting ? "Deleting…" : "Delete project…"}
+					</button>
+				</section>
+			)}
 		</main>
 	);
 }

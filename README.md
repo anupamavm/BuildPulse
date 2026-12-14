@@ -4,13 +4,14 @@
 
 | Service          | URL / Port                                                                          |
 | ---------------- | ----------------------------------------------------------------------------------- |
-| Next.js frontend | http://localhost:3000                                                               |
+| Next.js frontend | http://localhost:3200                                                               |
 | FastAPI          | http://localhost:8000                                                               |
 | FastAPI Swagger  | http://localhost:8000/docs                                                          |
 | PostgreSQL       | Dynamically assigned host port (`docker compose port db 5432`; container port 5432) |
 | Redis            | localhost:6379                                                                      |
 | MinIO API        | http://localhost:9000                                                               |
 | MinIO Console    | http://localhost:9001                                                               |
+| Mailpit (dev email inbox) | http://localhost:8025                                                      |
 
 ## Start
 
@@ -21,7 +22,10 @@
 docker compose up --build
 ```
 
-3. Open http://localhost:3000 and http://localhost:8000/docs.
+3. Open http://localhost:3200 and sign in as the super admin from `SUPERADMIN_EMAIL` / `SUPERADMIN_PASSWORD` in `.env`.
+
+The database schema is managed with Alembic and upgraded automatically when the
+API starts. To change the schema, see [backend/MIGRATIONS.md](backend/MIGRATIONS.md).
 
 ## Stop
 
@@ -68,7 +72,7 @@ docker compose down -v
 - Change the example credentials before exposing any service outside your machine.
 - MinIO's bucket is created automatically on first upload.
 - FFmpeg is installed in the backend image for upcoming video/audio processing.
-- The Celery worker is connected to Redis and includes a simple test task.
+- The Celery worker runs background jobs; the `beat` service schedules the daily summary email (checked every 5 minutes; time, time zone and recipients are set on the **Daily email** page). Run only one `beat`.
 - Daily reporting (Phase 1): open a project's "Daily reports" page, add notes, upload photos/video/audio, generate the AI report, edit it, approve it, then download the PDF. Approved reports are locked.
 - AI generation and audio transcription use Groq and need `GROQ_API_KEY` in `.env` (optional `AI_MODEL`, default `qwen/qwen3.8-27b`, a vision-capable model; `AI_TRANSCRIBE_MODEL`, default `whisper-large-v3`). Restart the `api` container after changing it. Only photos (the first 12, each under 3 MB; analysed 3 at a time) and voice notes feed the report in Phase 1; videos are stored for Phase 2.
 - Uploads are limited to 100 MB per file (`MAX_UPLOAD_MB`).

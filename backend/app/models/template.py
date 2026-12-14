@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, String, Text, func
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -19,6 +19,12 @@ class ProjectTemplate(Base):
     project_type: Mapped[str] = mapped_column(String(30), nullable=False, default="other")
     # [{name, duration_days, description, activities[], completion_criteria[]}]
     stages: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    # Materials a project from this template usually needs. Each becomes a
+    # planned material order, linked to the stage with the same name:
+    # [{material_id, quantity, stage_name, notes}]
+    materials: Mapped[list] = mapped_column(
+        JSON, nullable=False, default=list, server_default=text("'[]'")
+    )
 
     # Seeded from app/services/project_templates.py; can be reset to that.
     is_builtin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

@@ -10,6 +10,7 @@ from sqlalchemy import (
     String,
     Text,
     func,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -19,9 +20,9 @@ from app.database import Base
 class UserRole(str, enum.Enum):
     # All access. Created and kept in sync from .env by the migration only.
     SUPER_ADMIN = "super_admin"
-    # Clients, supervisors, employees, templates, materials, report approval.
+    # Clients, supervisors, employees, templates, materials, reports.
     ADMIN = "admin"
-    # Creates projects and writes daily reports.
+    # Creates projects and writes daily reports. Every project needs one.
     SUPERVISOR = "supervisor"
     # Views the projects they are assigned to.
     EMPLOYEE = "employee"
@@ -49,6 +50,10 @@ class User(Base):
     )
     # Bumped on password change or deactivation; older sessions stop working.
     token_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Admins get the daily summary email unless they turn it off.
+    receive_digest: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
 
     created_by_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True

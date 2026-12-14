@@ -1,15 +1,22 @@
-"""Database migrations and seed data, run at API start-up.
+"""Brings the database up to date at API start-up.
 
-There is no Alembic yet, so every step here is idempotent and safe to run on
-each start. To re-apply after changing .env without restarting the API:
+1. Schema: `alembic upgrade head` (migrations live in alembic/versions).
+   A database created before Alembic was added is detected and stamped at
+   the baseline revision first. See MIGRATIONS.md.
+2. Data: built-in templates and the super admin account from .env.
+
+Run by hand (e.g. after changing SUPERADMIN_* in .env):
 
     docker compose exec api python -m app.migrations
 """
 
 import logging
 import re
+from pathlib import Path
 
-from sqlalchemy import select, text, update
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import inspect, select, text, update
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -22,8 +29,21 @@ from app.services.security import hash_password, verify_password
 
 logger = logging.getLogger(__name__)
 
-# create_all does not add columns to existing tables.
-SCHEMA_CHANGES = (
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+BASELINE_REVISION = "0001"
+
+# Tables in the baseline revision. A database that has some of these but no
+# alembic_version table was made by the old create_all start-up code.
+BASELINE_TABLES = (
+    "users", "clients", "vendors", "materials", "project_templates",
+    "projects", "project_stages", "project_baseline_photos", "project_members",
+    "daily_reports", "media_files", "report_stage_assessments",
+    "material_orders", "outbound_emails",
+)
+
+# Columns the old start-up code added with ALTER TABLE. Applied (idempotently)
+# to a pre-Alembic database so it matches the baseline before stamping.
+LEGACY_SCHEMA_CHANGES = (
     "ALTER TABLE media_files ADD COLUMN IF NOT EXISTS processing_status "
     "VARCHAR(20) NOT NULL DEFAULT 'none'",
     "ALTER TABLE media_files ADD COLUMN IF NOT EXISTS processing_error TEXT",
@@ -40,7 +60,6 @@ SCHEMA_CHANGES = (
     "criteria_met JSON NOT NULL DEFAULT '[]'",
     "ALTER TABLE report_stage_assessments ADD COLUMN IF NOT EXISTS "
     "suggested_status VARCHAR(20)",
-    # Accounts, clients and ownership.
     "ALTER TABLE projects ADD COLUMN IF NOT EXISTS client_id INTEGER "
     "REFERENCES clients(id) ON DELETE SET NULL",
     "CREATE INDEX IF NOT EXISTS ix_projects_client_id ON projects (client_id)",
@@ -48,17 +67,51 @@ SCHEMA_CHANGES = (
     "REFERENCES users(id) ON DELETE SET NULL",
 )
 
+# Any constant; keeps two processes from migrating at the same time.
+MIGRATION_LOCK_ID = 727_100_001
+
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
-def migrate_schema() -> None:
-    Base.metadata.create_all(bind=engine)
+def alembic_config(connection=None) -> Config:
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
+    # Keep the app's logging set-up.
+    config.attributes["configure_logger"] = False
+    if connection is not None:
+        config.attributes["connection"] = connection
+    return config
 
+
+def _adopt_legacy_database(connection) -> None:
+    """Bring a pre-Alembic database to the baseline and stamp it."""
+    logger.info("Database predates Alembic; bringing it to the baseline.")
+
+    baseline = [Base.metadata.tables[name] for name in BASELINE_TABLES]
+    Base.metadata.create_all(bind=connection, tables=baseline, checkfirst=True)
+
+    for statement in LEGACY_SCHEMA_CHANGES:
+        connection.execute(text(statement))
+
+    command.stamp(alembic_config(connection), BASELINE_REVISION)
+
+
+def upgrade_schema() -> None:
     with engine.begin() as connection:
-        for statement in SCHEMA_CHANGES:
-            connection.execute(text(statement))
+        connection.execute(
+            text("SELECT pg_advisory_xact_lock(:id)"), {"id": MIGRATION_LOCK_ID}
+        )
 
-        # Background jobs die with the process; don't leave videos stuck.
+        tables = set(inspect(connection).get_table_names())
+        if "alembic_version" not in tables and tables & set(BASELINE_TABLES):
+            _adopt_legacy_database(connection)
+
+        command.upgrade(alembic_config(connection), "head")
+
+
+def reset_interrupted_jobs() -> None:
+    # Background jobs die with the process; don't leave videos stuck.
+    with engine.begin() as connection:
         connection.execute(
             text(
                 "UPDATE media_files SET processing_status = 'failed', "
@@ -83,6 +136,7 @@ def seed_templates(db: Session) -> None:
                 summary=template["summary"],
                 project_type=template["project_type"],
                 stages=template["stages"],
+                materials=[],
                 is_builtin=True,
             )
         )
@@ -151,15 +205,20 @@ def sync_super_admin(db: Session) -> None:
     db.commit()
 
 
-def run_migrations() -> None:
-    migrate_schema()
-
+def sync_data() -> None:
     with SessionLocal() as db:
         seed_templates(db)
         sync_super_admin(db)
 
 
+def run_migrations(*, schema: bool = True) -> None:
+    if schema:
+        upgrade_schema()
+    reset_interrupted_jobs()
+    sync_data()
+
+
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
     run_migrations()
-    print("Migrations applied.")
+    print("Database is up to date.")

@@ -25,6 +25,8 @@ export default function AccountPage() {
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
 	const [success, setSuccess] = useState("");
+	const [digestBusy, setDigestBusy] = useState(false);
+	const [digestError, setDigestError] = useState("");
 
 	useEffect(() => {
 		setFirst(new URLSearchParams(window.location.search).get("first") === "1");
@@ -62,6 +64,23 @@ export default function AccountPage() {
 		}
 	}
 
+	async function toggleDigest(receive: boolean) {
+		setDigestBusy(true);
+		setDigestError("");
+		try {
+			setUser(
+				await apiJson<User>("/api/v1/auth/me/preferences", {
+					method: "PATCH",
+					body: JSON.stringify({ receive_digest: receive }),
+				}),
+			);
+		} catch (err) {
+			setDigestError(err instanceof Error ? err.message : "Could not save.");
+		} finally {
+			setDigestBusy(false);
+		}
+	}
+
 	return (
 		<main className={`${pageClass} max-w-[640px]`}>
 			<h1 className="text-2xl font-bold tracking-tight">My account</h1>
@@ -95,6 +114,28 @@ export default function AccountPage() {
 					To change your name, email or phone, ask an admin.
 				</p>
 			</section>
+
+			{can.manageDigest && (
+				<section className={`${cardClass} mt-5`}>
+					<h2 className="text-lg font-semibold">Daily summary email</h2>
+					<label className="mt-3 flex items-start gap-3 text-sm">
+						<input
+							type="checkbox"
+							className="mt-0.5 h-4 w-4"
+							checked={user.receive_digest}
+							disabled={digestBusy}
+							onChange={(e) => toggleDigest(e.target.checked)}
+						/>
+						<span>
+							Email me the daily summary of orders, approvals and schedule issues.
+							<span className="block text-xs text-slate-500">
+								The time and the other people on the list are set on the Daily email page.
+							</span>
+						</span>
+					</label>
+					{digestError && <div className={`${errorBox} mt-3`} role="alert">{digestError}</div>}
+				</section>
+			)}
 
 			<section className={`${cardClass} mt-5`}>
 				<h2 className="text-lg font-semibold">Password</h2>

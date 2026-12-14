@@ -5,6 +5,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import AiTextField from "../components/AiTextField";
 import { apiFetch } from "../components/api";
 import { useAuth } from "../components/auth";
+import PlanMaterials, { planMaterialsProblem, type PlanMaterial } from "../components/PlanMaterials";
+import type { Material } from "../components/procurement";
 
 const API = (
 	process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
@@ -55,6 +57,7 @@ type ProjectTemplate = {
 	summary: string;
 	project_type: ProjectType;
 	stages: TemplateStage[];
+	materials: { material_id: number; quantity: number; stage_name: string | null; notes: string | null; material_name: string; available: boolean }[];
 };
 
 type StageDraft = {
@@ -185,6 +188,8 @@ export default function ProjectsPage() {
 	const [clients, setClients] = useState<ClientOption[]>([]);
 	const [team, setTeam] = useState<TeamOption[]>([]);
 	const [memberIds, setMemberIds] = useState<number[]>([]);
+	const [catalog, setCatalog] = useState<Material[]>([]);
+	const [planMaterials, setPlanMaterials] = useState<PlanMaterial[]>([]);
 	const [projects, setProjects] = useState<Project[]>([]);
 	const [loading, setLoading] = useState(true);
 
@@ -252,6 +257,11 @@ export default function ProjectsPage() {
 			.then(readResponse)
 			.then((list: TeamOption[]) => setTeam(list.filter((person) => person.id !== user?.id)))
 			.catch(() => setTeam([]));
+
+		apiFetch(`${API}/api/v1/materials`)
+			.then(readResponse)
+			.then(setCatalog)
+			.catch(() => setCatalog([]));
 	}, [showForm, user?.id]);
 
 	// Release preview URLs when the wizard closes or the component unmounts.
@@ -304,6 +314,19 @@ export default function ProjectsPage() {
 		(stage) => !usedNames.has(stage.name.toLowerCase()),
 	);
 
+	// Every project needs a site supervisor; a supervisor creating one is added.
+	const hasSupervisor =
+		user?.role === "supervisor" ||
+		team.some((person) => person.role === "supervisor" && memberIds.includes(person.id));
+
+	const stageOptions = stages
+		.filter((stage) => stage.name.trim())
+		.map((stage) => ({
+			key: stage.id,
+			label: stage.name.trim(),
+			start: autoSchedule ? schedule[stage.id]?.start : stage.planned_start_date || null,
+		}));
+
 	function updateForm<K extends keyof ProjectForm>(
 		field: K,
 		value: ProjectForm[K],
@@ -325,13 +348,28 @@ export default function ProjectsPage() {
 
 		if (templateId !== nextId || !hasWork) {
 			if (template) {
-				setStages(template.stages.map((stage) => createStage(stage)));
+				const drafts = template.stages.map((stage) => createStage(stage));
+				const idByName = new Map(drafts.map((draft) => [draft.name, draft.id]));
+				setStages(drafts);
 				setExpanded([]);
 				updateForm("project_type", template.project_type);
+				// Materials removed from the catalog since are left out.
+				setPlanMaterials(
+					(template.materials ?? [])
+						.filter((item) => item.available)
+						.map((item) => ({
+							uid: crypto.randomUUID(),
+							material_id: item.material_id,
+							quantity: String(item.quantity),
+							stage: (item.stage_name && idByName.get(item.stage_name)) || "",
+							notes: item.notes ?? "",
+						})),
+				);
 			} else {
 				const blank = createStage();
 				setStages([blank]);
 				setExpanded([blank.id]);
+				setPlanMaterials([]);
 			}
 		}
 
@@ -491,6 +529,15 @@ export default function ProjectsPage() {
 				setError("Expected completion date cannot be before the start date.");
 				return false;
 			}
+
+			if (!hasSupervisor) {
+				setError(
+					team.some((person) => person.role === "supervisor")
+						? "Assign at least one site supervisor under Team."
+						: "Every project needs a site supervisor. Add one on the People page first.",
+				);
+				return false;
+			}
 		}
 
 		if (step === 2) {
@@ -528,6 +575,12 @@ export default function ProjectsPage() {
 					}
 				}
 			}
+
+			const materialProblem = planMaterialsProblem(planMaterials, catalog);
+			if (materialProblem) {
+				setError(materialProblem);
+				return false;
+			}
 		}
 
 		return true;
@@ -548,6 +601,7 @@ export default function ProjectsPage() {
 
 		setForm(initialForm);
 		setMemberIds([]);
+		setPlanMaterials([]);
 		setStages([]);
 		setExpanded([]);
 		setTemplateId(null);
@@ -626,6 +680,16 @@ export default function ProjectsPage() {
 					? schedule[stage.id]?.end ?? null
 					: stage.planned_end_date || null,
 			})),
+
+			materials: planMaterials.map((item) => {
+				const index = stages.findIndex((stage) => stage.id === item.stage);
+				return {
+					material_id: item.material_id,
+					quantity: Number(item.quantity),
+					stage_sequence: index >= 0 ? index + 1 : null,
+					notes: item.notes.trim() || null,
+				};
+			}),
 		};
 
 		try {
@@ -1011,12 +1075,17 @@ export default function ProjectsPage() {
 										</div>
 
 										<fieldset className="space-y-2 text-sm sm:col-span-2">
-											<legend className="font-medium text-slate-700">Team</legend>
+											<legend className="font-medium text-slate-700">Team {user?.role !== "supervisor" && "*"}</legend>
 											<p className="text-xs text-slate-500">
 												Assigned people see this project.
-												{user?.role === "supervisor" && " You are added automatically."}
+												{user?.role === "supervisor"
+													? " You are added automatically as its supervisor."
+													: " Pick at least one site supervisor."}
 												{" "}Admins see every project.
 											</p>
+											{user?.role !== "supervisor" && !hasSupervisor && (
+												<p className="text-xs font-semibold text-amber-700">No supervisor selected yet.</p>
+											)}
 											{team.length === 0 ? (
 												<p className="text-xs text-slate-500">
 													No supervisors or employees yet{can.manageUsers ? " — add them on the People page" : ""}.
@@ -1340,6 +1409,29 @@ export default function ProjectsPage() {
 											</select>
 										)}
 									</div>
+
+									<section className="space-y-3 border-t border-slate-200 pt-5">
+										<div className="space-y-1">
+											<h3 className="text-lg font-semibold text-slate-900">Materials to order</h3>
+											<p className="text-sm text-slate-600">
+												Each one becomes a planned order. Link it to a stage and the app
+												works out when to order it from the material&apos;s lead time,
+												and reminds admins in time.
+											</p>
+										</div>
+										<PlanMaterials
+											items={planMaterials}
+											onChange={setPlanMaterials}
+											catalog={catalog}
+											stages={stageOptions}
+											canAddToCatalog={can.manageMaterials}
+											emptyText={
+												templateId && templateId !== "blank"
+													? "This template has no materials. Add any this project needs, or skip — orders can be added later."
+													: "No materials yet. Add any this project needs, or skip — orders can be added later."
+											}
+										/>
+									</section>
 								</div>
 							)}
 

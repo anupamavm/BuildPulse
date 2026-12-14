@@ -10,6 +10,7 @@ from app.config import settings
 from app.database import engine
 from app.api.assist import router as assist_router
 from app.api.auth import router as auth_router
+from app.api.digest import router as digest_router
 from app.api.notifications import router as notifications_router
 from app.api.procurement import router as procurement_router
 from app.api.project import router as projects_router
@@ -21,14 +22,15 @@ from app.migrations import run_migrations
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Schema changes, built-in templates and the super admin from .env.
-    run_migrations()
+    # alembic upgrade head (unless turned off), built-in templates and the
+    # super admin from .env.
+    run_migrations(schema=settings.run_migrations_on_startup)
     yield
 
 
 app = FastAPI(
     title="Construction Site Reporter API",
-    version="0.3.0",
+    version="0.4.0",
     lifespan=lifespan,
 )
 
@@ -47,6 +49,7 @@ app.include_router(reports_router)
 app.include_router(templates_router)
 app.include_router(procurement_router)
 app.include_router(notifications_router)
+app.include_router(digest_router)
 app.include_router(assist_router)
 
 

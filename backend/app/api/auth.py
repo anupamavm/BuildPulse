@@ -11,7 +11,7 @@ from app.api.deps import get_current_user
 from app.config import settings
 from app.database import get_db
 from app.models.user import User, UserRole
-from app.schemas.account import UserRead
+from app.schemas.account import PreferencesUpdate, UserRead
 from app.services import security
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
@@ -109,6 +109,18 @@ def logout():
 
 @router.get("/me", response_model=UserRead)
 def me(user: User = Depends(get_current_user)):
+    return user
+
+
+@router.patch("/me/preferences", response_model=UserRead)
+def update_preferences(
+    payload: PreferencesUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    user.receive_digest = payload.receive_digest
+    db.commit()
+    db.refresh(user)
     return user
 
 

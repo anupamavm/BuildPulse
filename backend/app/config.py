@@ -28,6 +28,13 @@ class Settings(BaseSettings):
         "http://127.0.0.1:3200",
     ]
 
+    # Run `alembic upgrade head` when the API starts. Turn off where
+    # migrations run as a separate deploy step (see MIGRATIONS.md).
+    run_migrations_on_startup: bool = True
+
+    # Public address of the web app, used for links in emails.
+    app_base_url: str = "http://localhost:3200"
+
     # --- Authentication -------------------------------------------------
     # Signs session tokens. Set a long random value in .env; if it is empty a
     # random one is generated at start-up and everyone is signed out on restart.
@@ -57,6 +64,10 @@ class Settings(BaseSettings):
     # Start warning about a material order this many days before its
     # order-by date.
     order_reminder_days: int = 7
+
+    # Daily summary defaults; admins change these in the app.
+    digest_default_time: str = "07:00"
+    digest_default_timezone: str = "UTC"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
