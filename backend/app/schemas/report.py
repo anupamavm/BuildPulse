@@ -19,7 +19,8 @@ class ReportContent(BaseModel):
 
 class ReportCreate(BaseModel):
     report_date: date
-    author_name: str = Field(min_length=2, max_length=120)
+    # Defaults to the signed-in user's name.
+    author_name: str | None = Field(default=None, max_length=120)
     weather: str | None = Field(default=None, max_length=160)
     notes: str | None = Field(default=None, max_length=20000)
 
@@ -32,7 +33,17 @@ class ReportUpdate(BaseModel):
 
 
 class ApproveRequest(BaseModel):
-    approved_by: str = Field(min_length=2, max_length=120)
+    # Ignored: the signed-in user is recorded. Kept for older clients.
+    approved_by: str | None = Field(default=None, max_length=120)
+
+
+class SubmitRequest(BaseModel):
+    submitted_by: str | None = Field(default=None, max_length=120)
+
+
+class ReturnRequest(BaseModel):
+    returned_by: str | None = Field(default=None, max_length=120)
+    comment: str = Field(min_length=2, max_length=5000)
 
 
 class StageSummaryRead(BaseModel):
@@ -42,6 +53,8 @@ class StageSummaryRead(BaseModel):
     name: str
     sequence: int
     status: str
+    completion_criteria: list[str] = Field(default_factory=list)
+    criteria_met: list[str] = Field(default_factory=list)
 
 
 class StageAssessmentRead(BaseModel):
@@ -57,6 +70,8 @@ class StageAssessmentRead(BaseModel):
     observations: list[str] = Field(default_factory=list)
     progress_observations: list[str] = Field(default_factory=list)
     evidence_media_ids: list[int] = Field(default_factory=list)
+    criteria_met: list[str] = Field(default_factory=list)
+    suggested_status: str | None = None
 
     status: str
     review_notes: str | None
@@ -67,7 +82,7 @@ class StageAssessmentRead(BaseModel):
 
 class StageAssessmentReviewRequest(BaseModel):
     action: str = Field(pattern="^(confirm|correct|reject)$")
-    reviewed_by: str = Field(min_length=2, max_length=120)
+    reviewed_by: str | None = Field(default=None, max_length=120)
     corrected_stage_id: int | None = None
     review_notes: str | None = Field(default=None, max_length=5000)
 
@@ -98,6 +113,9 @@ class ReportRead(BaseModel):
     status: ReportStatus
     content: ReportContent | None
     transcript: str | None
+    submitted_by: str | None = None
+    submitted_at: datetime | None = None
+    review_comment: str | None = None
     approved_by: str | None
     approved_at: datetime | None
     created_at: datetime
@@ -105,3 +123,4 @@ class ReportRead(BaseModel):
 
     media: list[MediaRead] = Field(default_factory=list)
     stage_assessments: list[StageAssessmentRead] = Field(default_factory=list)
+    project_stages: list[StageSummaryRead] = Field(default_factory=list)

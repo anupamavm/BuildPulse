@@ -1,6 +1,10 @@
 fastapi==0.115.12
 uvicorn[standard]==0.34.0
 celery[redis]==5.4.0
+# Needed by kombu's Redis transport but not pulled in automatically.
+packaging==24.2
+# Pinned: kombu 5.6+ needs redis-py 6.1+, but redis is pinned to 5.x below.
+kombu==5.4.2
 redis==5.2.1
 SQLAlchemy==2.0.38
 psycopg[binary]==3.2.5
@@ -9,3 +13,6 @@ boto3==1.36.26
 python-multipart==0.0.20
 openai==1.109.1
 reportlab==4.2.5
+PyJWT==2.10.1
+bcrypt==4.2.1
+email-validator==2.2.0

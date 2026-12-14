@@ -3,6 +3,11 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { apiFetch } from "../../components/api";
+import { useAuth } from "../../components/auth";
+import ProjectMaterials from "../../components/ProjectMaterials";
+import ProjectStatusPanel from "../../components/ProjectStatusPanel";
+import ProjectTeam from "../../components/ProjectTeam";
 
 const API = (
 	process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
@@ -20,6 +25,7 @@ const statusStyles: Record<ProjectStatus, string> = {
 const stageStatusStyles: Record<string, string> = {
 	completed: "bg-emerald-100 text-emerald-800",
 	in_progress: "bg-blue-100 text-blue-800",
+	planned: "bg-slate-100 text-slate-600",
 	pending: "bg-slate-100 text-slate-600",
 };
 
@@ -30,6 +36,9 @@ type ProjectStage = {
 	sequence: number;
 	activities: string[];
 	completion_criteria: string[];
+	criteria_met: string[];
+	duration_days: number | null;
+	progress_percent: number;
 	planned_start_date: string | null;
 	planned_end_date: string | null;
 	status: string;
@@ -59,6 +68,7 @@ type Project = {
 	updated_at: string;
 	stages: ProjectStage[];
 	baseline_photos: BaselinePhoto[];
+	progress_percent: number;
 };
 
 async function readResponse(response: Response) {
@@ -118,11 +128,14 @@ function formatFileSize(bytes: number) {
 export default function ProjectDetailsPage() {
 	const params = useParams();
 	const projectId = params.id as string;
+	const { user, can } = useAuth();
 
 	const [project, setProject] = useState<Project | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState("");
 	const [expandedStages, setExpandedStages] = useState<number[]>([]);
+	const [savingStage, setSavingStage] = useState<number | null>(null);
+	const [stageError, setStageError] = useState("");
 
 	const loadProject = useCallback(async () => {
 		if (!projectId) return;
@@ -131,7 +144,7 @@ export default function ProjectDetailsPage() {
 		setError("");
 
 		try {
-			const response = await fetch(`${API}/api/v1/projects/${projectId}`, {
+			const response = await apiFetch(`${API}/api/v1/projects/${projectId}`, {
 				cache: "no-store",
 			});
 
@@ -154,6 +167,46 @@ export default function ProjectDetailsPage() {
 	useEffect(() => {
 		loadProject();
 	}, [loadProject]);
+
+	async function updateStage(
+		stageId: number,
+		changes: { status?: string; criteria_met?: string[] },
+	) {
+		setSavingStage(stageId);
+		setStageError("");
+
+		try {
+			const response = await apiFetch(
+				`${API}/api/v1/projects/${projectId}/stages/${stageId}`,
+				{
+					method: "PATCH",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify(changes),
+				},
+			);
+
+			const data: Project = await readResponse(response);
+			data.stages = [...(data.stages ?? [])].sort(
+				(a, b) => a.sequence - b.sequence,
+			);
+			setProject(data);
+		} catch (err) {
+			setStageError(
+				err instanceof Error ? err.message : "Could not update the stage.",
+			);
+		} finally {
+			setSavingStage(null);
+		}
+	}
+
+	function toggleCriterion(stage: ProjectStage, criterion: string) {
+		const met = stage.criteria_met ?? [];
+		updateStage(stage.id, {
+			criteria_met: met.includes(criterion)
+				? met.filter((item) => item !== criterion)
+				: [...met, criterion],
+		});
+	}
 
 	function toggleStage(stageId: number) {
 		setExpandedStages((current) =>
@@ -202,8 +255,11 @@ export default function ProjectDetailsPage() {
 		(stage) => stage.status === "completed",
 	).length;
 
-	const progress =
-		stages.length > 0 ? Math.round((completedStages / stages.length) * 100) : 0;
+	const inProgressStages = stages.filter(
+		(stage) => stage.status === "in_progress",
+	).length;
+
+	const progress = project.progress_percent ?? 0;
 
 	return (
 		<main className="mx-auto my-10 w-[calc(100%-2rem)] max-w-5xl space-y-6 sm:w-[calc(100%-3rem)]">
@@ -214,11 +270,13 @@ export default function ProjectDetailsPage() {
 					← All projects
 				</Link>
 
-				<Link
-					href={`/projects/${project.id}/reports`}
-					className="inline-flex min-h-10 items-center rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-800">
-					Daily reports →
-				</Link>
+				{can.readReports && (
+					<Link
+						href={`/projects/${project.id}/reports`}
+						className="inline-flex min-h-10 items-center rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-800">
+						Daily reports →
+					</Link>
+				)}
 			</div>
 
 			{/* Project heading */}
@@ -267,6 +325,13 @@ export default function ProjectDetailsPage() {
 				</article>
 			</section>
 
+			<ProjectStatusPanel
+				projectId={project.id}
+				refreshKey={project.stages
+					.map((stage) => `${stage.status}:${stage.criteria_met?.length ?? 0}`)
+					.join(",")}
+			/>
+
 			{/* Construction plan */}
 			<section className="space-y-4">
 				<div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
@@ -284,9 +349,10 @@ export default function ProjectDetailsPage() {
 				<div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
 					<div className="mb-3 flex items-center justify-between gap-3">
 						<div>
-							<strong className="block text-sm font-semibold text-slate-900">Stage completion</strong>
+							<strong className="block text-sm font-semibold text-slate-900">Project progress</strong>
 							<span className="mt-1 block text-xs text-slate-500">
 								{completedStages} of {stages.length} stages completed
+								{inProgressStages > 0 && ` · ${inProgressStages} in progress`}
 							</span>
 						</div>
 
@@ -304,10 +370,17 @@ export default function ProjectDetailsPage() {
 					</div>
 
 					<p className="mt-3 text-xs leading-5 text-slate-500">
-						This percentage is based only on stages marked completed. It does
-						not represent independently verified physical construction progress.
+						Each stage counts by the share of its completion criteria that are
+						met, weighted by its planned duration. Criteria are ticked when you
+						confirm AI stage assessments in daily reports, or by hand below.
 					</p>
 				</div>
+
+				{stageError && (
+					<div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+						{stageError}
+					</div>
+				)}
 
 				{stages.length === 0 ? (
 					<div className="rounded-xl border border-dashed border-slate-300 bg-white px-5 py-10 text-center">
@@ -368,6 +441,25 @@ export default function ProjectDetailsPage() {
 													Start: {formatDate(stage.planned_start_date)}
 												</span>
 												<span>End: {formatDate(stage.planned_end_date)}</span>
+												{stage.duration_days && (
+													<span>{stage.duration_days} days</span>
+												)}
+											</div>
+
+											<div className="mt-3 flex items-center gap-3">
+												<div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-200">
+													<div
+														className={`h-full rounded-full ${
+															stage.status === "completed" ? "bg-emerald-500" : "bg-blue-500"
+														}`}
+														style={{ width: `${stage.progress_percent ?? 0}%` }}
+													/>
+												</div>
+												<span className="w-20 text-right text-xs font-medium text-slate-600">
+													{stage.progress_percent ?? 0}%
+													{stage.completion_criteria?.length > 0 &&
+														` · ${stage.criteria_met?.length ?? 0}/${stage.completion_criteria.length}`}
+												</span>
 											</div>
 										</button>
 
@@ -396,11 +488,20 @@ export default function ProjectDetailsPage() {
 														<h4 className="text-sm font-semibold text-slate-900">Completion criteria</h4>
 
 														{stage.completion_criteria?.length ? (
-															<ul>
+															<ul className="mt-2 space-y-1.5">
 																{stage.completion_criteria.map(
 																	(criterion, i) => (
 																		<li key={`${stage.id}-criteria-${i}`}>
-																			{criterion}
+																			<label className="flex cursor-pointer items-start gap-2 text-sm text-slate-700">
+																				<input
+																					type="checkbox"
+																					className="mt-0.5 h-4 w-4 accent-emerald-600"
+																					checked={stage.criteria_met?.includes(criterion) ?? false}
+																					disabled={!can.editProjects || savingStage === stage.id}
+																					onChange={() => toggleCriterion(stage, criterion)}
+																				/>
+																				<span>{criterion}</span>
+																			</label>
 																		</li>
 																	),
 																)}
@@ -412,6 +513,26 @@ export default function ProjectDetailsPage() {
 														)}
 													</div>
 												</div>
+
+												<div className="mt-5 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
+													<label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+														Stage status
+														<select
+															className="min-h-9 rounded-lg border border-slate-300 bg-white px-2 py-1 text-sm text-slate-900 outline-none focus:border-blue-500"
+															value={stage.status === "pending" ? "planned" : stage.status}
+															disabled={!can.editProjects || savingStage === stage.id}
+															onChange={(e) =>
+																updateStage(stage.id, { status: e.target.value })
+															}>
+															<option value="planned">Planned</option>
+															<option value="in_progress">In progress</option>
+															<option value="completed">Completed</option>
+														</select>
+													</label>
+													{savingStage === stage.id && (
+														<span className="text-xs text-slate-500">Saving...</span>
+													)}
+												</div>
 											</div>
 										)}
 									</div>
@@ -421,6 +542,24 @@ export default function ProjectDetailsPage() {
 					</div>
 				)}
 			</section>
+
+			<ProjectMaterials
+				projectId={project.id}
+				stages={project.stages.map((stage) => ({
+					id: stage.id,
+					name: stage.name,
+					planned_start_date: stage.planned_start_date,
+				}))}
+				canManage={can.manageMaterials}
+			/>
+
+			{user && (
+				<ProjectTeam
+					projectId={project.id}
+					canEdit={can.editProjects}
+					currentUserId={user.role === "supervisor" ? user.id : -1}
+				/>
+			)}
 
 			{/* Baseline photos */}
 			<section className="space-y-4">
@@ -479,11 +618,13 @@ export default function ProjectDetailsPage() {
 					<strong className="mt-1 block text-sm font-semibold text-slate-900">{formatDateTime(project.created_at)}</strong>
 				</div>
 
-				<Link
-					href={`/projects/${project.id}/reports`}
-					className="inline-flex min-h-10 items-center justify-center rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-800">
-					Open daily reports →
-				</Link>
+				{can.readReports && (
+					<Link
+						href={`/projects/${project.id}/reports`}
+						className="inline-flex min-h-10 items-center justify-center rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-800">
+						Open daily reports →
+					</Link>
+				)}
 			</div>
 		</main>
 	);

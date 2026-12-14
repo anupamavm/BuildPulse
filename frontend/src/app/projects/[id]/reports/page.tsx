@@ -4,6 +4,9 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 
+import { useRole } from "../../../components/useRole";
+import { apiFetch } from "../../../components/api";
+
 const API = (
 	process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
 ).replace(/\/$/, "");
@@ -58,12 +61,24 @@ function getToday() {
 	return localDate.toISOString().slice(0, 10);
 }
 
+const STATUS_LABELS: Record<string, string> = {
+	draft: "Draft",
+	generated: "Draft ready",
+	returned: "Returned for changes",
+	submitted: "Awaiting approval",
+	approved: "Approved",
+};
+
 function reportStatusClasses(status: string) {
 	switch (status) {
 		case "approved":
 			return "bg-green-100 text-green-700";
 		case "generated":
 			return "bg-blue-100 text-blue-700";
+		case "submitted":
+			return "bg-violet-100 text-violet-800";
+		case "returned":
+			return "bg-amber-100 text-amber-800";
 		default:
 			return "bg-gray-100 text-gray-700";
 	}
@@ -73,6 +88,7 @@ export default function ProjectReportsPage() {
 	const params = useParams<{ id: string }>();
 	const projectId = params.id;
 	const router = useRouter();
+	const { role, name, can } = useRole();
 
 	const [project, setProject] = useState<Project | null>(null);
 	const [reports, setReports] = useState<Report[]>([]);
@@ -83,6 +99,15 @@ export default function ProjectReportsPage() {
 		weather: "",
 		notes: "",
 	});
+
+	// Prefill the author with the name remembered for the current role.
+	useEffect(() => {
+		if (role === "supervisor" && name) {
+			setForm((current) =>
+				current.author_name ? current : { ...current, author_name: name },
+			);
+		}
+	}, [role, name]);
 
 	const [loading, setLoading] = useState(true);
 	const [saving, setSaving] = useState(false);
@@ -95,10 +120,10 @@ export default function ProjectReportsPage() {
 
 		try {
 			const [projectResponse, reportsResponse] = await Promise.all([
-				fetch(`${API}/api/v1/projects/${projectId}`, {
+				apiFetch(`${API}/api/v1/projects/${projectId}`, {
 					cache: "no-store",
 				}),
-				fetch(`${API}/api/v1/projects/${projectId}/reports`, {
+				apiFetch(`${API}/api/v1/projects/${projectId}/reports`, {
 					cache: "no-store",
 				}),
 			]);
@@ -141,7 +166,7 @@ export default function ProjectReportsPage() {
 		setError("");
 
 		try {
-			const response = await fetch(
+			const response = await apiFetch(
 				`${API}/api/v1/projects/${projectId}/reports`,
 				{
 					method: "POST",
@@ -227,6 +252,7 @@ export default function ProjectReportsPage() {
 						</p>
 					</div>
 
+					{can.writeReports && (
 					<button
 						type="button"
 						onClick={() => {
@@ -240,6 +266,7 @@ export default function ProjectReportsPage() {
 						className="inline-flex min-h-11 items-center justify-center rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2">
 						{showForm ? "Cancel" : "+ New report"}
 					</button>
+					)}
 				</div>
 
 				{showForm && (
@@ -410,7 +437,7 @@ export default function ProjectReportsPage() {
 								Create the first daily report for this project.
 							</p>
 
-							{!showForm && (
+							{!showForm && can.writeReports && (
 								<button
 									type="button"
 									onClick={() => setShowForm(true)}
@@ -424,7 +451,11 @@ export default function ProjectReportsPage() {
 							{reports.map((report) => (
 								<article
 									key={report.id}
-									className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition hover:border-gray-300 sm:p-5">
+									className={`rounded-xl border bg-white p-4 shadow-sm transition hover:border-gray-300 sm:p-5 ${
+										can.approveReports && report.status === "submitted"
+											? "border-violet-300 ring-2 ring-violet-100"
+											: "border-gray-200"
+									}`}>
 									<div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
 										<div>
 											<h3 className="font-semibold text-gray-900">
@@ -438,8 +469,8 @@ export default function ProjectReportsPage() {
 										</div>
 
 										<span
-											className={`w-fit rounded-full px-3 py-1 text-xs font-semibold capitalize ${reportStatusClasses(report.status)}`}>
-											{report.status}
+											className={`w-fit rounded-full px-3 py-1 text-xs font-semibold ${reportStatusClasses(report.status)}`}>
+											{STATUS_LABELS[report.status] ?? report.status}
 										</span>
 									</div>
 

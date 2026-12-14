@@ -20,8 +20,13 @@ from app.database import Base
 
 
 class ReportStatus(str, enum.Enum):
+    # Site supervisor works on the report.
     DRAFT = "draft"
     GENERATED = "generated"
+    # Admin sent it back with a comment; the supervisor edits and resubmits.
+    RETURNED = "returned"
+    # Waiting for the admin to review stages and approve.
+    SUBMITTED = "submitted"
     APPROVED = "approved"
 
 
@@ -51,13 +56,21 @@ class DailyReport(Base):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     status: Mapped[ReportStatus] = mapped_column(
-        Enum(ReportStatus, name="report_status", native_enum=False),
+        Enum(ReportStatus, name="report_status", native_enum=False, length=20),
         nullable=False,
         default=ReportStatus.DRAFT,
     )
 
     content: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     transcript: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    submitted_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    submitted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    # Latest admin comment when the report was returned for changes.
+    review_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     approved_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
     approved_at: Mapped[datetime | None] = mapped_column(

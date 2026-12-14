@@ -6,6 +6,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     Enum,
+    ForeignKey,
     String,
     Text,
     func,
@@ -37,7 +38,18 @@ class Project(Base):
     id: Mapped[int] = mapped_column(primary_key=True, index=True)
     name: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
     code: Mapped[str] = mapped_column(String(40), nullable=False, unique=True, index=True)
+    # Copied from the client record when one is chosen, so old projects and
+    # reports keep showing the name.
     client_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    client_id: Mapped[int | None] = mapped_column(
+        ForeignKey("clients.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    created_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     location: Mapped[str] = mapped_column(String(240), nullable=False)
 
     project_type: Mapped[ProjectType] = mapped_column(

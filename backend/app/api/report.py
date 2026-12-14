@@ -19,14 +19,25 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from app.api.deps import (
+    REPORT_APPROVERS,
+    REPORT_AUTHORS,
+    REPORT_READERS,
+    ensure_role,
+    get_accessible_project,
+    get_current_user,
+)
 from app.config import settings
 from app.database import get_db
+from app.models.user import User
 from app.models.project import Project
 from app.models.project_stage import ProjectStage
 from app.models.report import DailyReport, MediaFile, MediaKind, ReportStatus
 from app.models.report_stage_assessment import ReportStageAssessment
 from app.schemas.report import (
     ApproveRequest,
+    ReturnRequest,
+    SubmitRequest,
     MediaRead,
     ReportCreate,
     ReportRead,
@@ -37,7 +48,11 @@ from app.services import ai, pdf, storage, video
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/v1", tags=["Daily reports"])
+router = APIRouter(
+    prefix="/api/v1",
+    tags=["Daily reports"],
+    dependencies=[Depends(get_current_user)],
+)
 
 PHOTO_TYPES = {
     "image/jpeg",
@@ -54,6 +69,20 @@ def _get_project(db: Session, project_id: int) -> Project:
         raise HTTPException(404, "Project not found.")
 
     return project
+
+def _authorize_project(db: Session, user: User, project_id: int, roles) -> None:
+    ensure_role(user, roles)
+    get_accessible_project(db, user, project_id)
+
+
+def _authorize_report(db: Session, user: User, report_id: int, roles) -> None:
+    ensure_role(user, roles)
+    report = db.get(DailyReport, report_id)
+
+    if not report:
+        raise HTTPException(404, "Report not found.")
+
+    get_accessible_project(db, user, report.project_id)
 
 
 def _get_report(db: Session, report_id: int) -> DailyReport:
@@ -74,12 +103,67 @@ def _get_report(db: Session, report_id: int) -> DailyReport:
     if not report:
         raise HTTPException(404, "Report not found.")
 
+    _attach_project_stages(db, [report])
     return report
 
 
+def _attach_project_stages(
+    db: Session,
+    reports: list[DailyReport],
+) -> list[DailyReport]:
+    if not reports:
+        return reports
+
+    project_ids = {report.project_id for report in reports}
+
+    stages = list(
+        db.scalars(
+            select(ProjectStage)
+            .where(ProjectStage.project_id.in_(project_ids))
+            .order_by(
+                ProjectStage.project_id,
+                ProjectStage.sequence,
+            )
+        ).all()
+    )
+
+    stages_by_project: dict[int, list[ProjectStage]] = {}
+
+    for stage in stages:
+        stages_by_project.setdefault(stage.project_id, []).append(stage)
+
+    for report in reports:
+        # Transient response attribute; no database column or
+        # relationship needs to be added to DailyReport.
+        report.project_stages = stages_by_project.get(
+            report.project_id,
+            [],
+        )
+
+    return reports
+
+
 def _ensure_editable(report: DailyReport) -> None:
+    """Site supervisor changes are allowed only before submission."""
     if report.status == ReportStatus.APPROVED:
         raise HTTPException(409, "Approved reports are locked.")
+
+    if report.status == ReportStatus.SUBMITTED:
+        raise HTTPException(
+            409,
+            "This report is waiting for admin approval. Ask the admin to "
+            "return it if it needs changes.",
+        )
+
+
+def _ensure_submitted(report: DailyReport) -> None:
+    """Admin review actions are allowed only on submitted reports."""
+    if report.status != ReportStatus.SUBMITTED:
+        raise HTTPException(
+            409,
+            "The site supervisor must submit this report before it can be "
+            "reviewed.",
+        )
 
 
 def _classify(content_type: str) -> MediaKind:
@@ -106,13 +190,18 @@ def _classify(content_type: str) -> MediaKind:
 def create_report(
     project_id: int,
     payload: ReportCreate,
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _authorize_project(db, user, project_id, REPORT_AUTHORS)
     _get_project(db, project_id)
+
+    data = payload.model_dump()
+    data["author_name"] = (data.get("author_name") or "").strip() or user.full_name
 
     report = DailyReport(
         project_id=project_id,
-        **payload.model_dump(),
+        **data,
     )
 
     db.add(report)
@@ -135,8 +224,10 @@ def create_report(
 )
 def list_reports(
     project_id: int,
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _authorize_project(db, user, project_id, REPORT_READERS)
     _get_project(db, project_id)
 
     query = (
@@ -154,14 +245,17 @@ def list_reports(
         .order_by(DailyReport.report_date.desc())
     )
 
-    return list(db.scalars(query).all())
+    reports = list(db.scalars(query).all())
+    return _attach_project_stages(db, reports)
 
 
 @router.get("/reports/{report_id}", response_model=ReportRead)
 def get_report(
     report_id: int,
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _authorize_report(db, user, report_id, REPORT_READERS)
     return _get_report(db, report_id)
 
 
@@ -169,8 +263,10 @@ def get_report(
 def update_report(
     report_id: int,
     payload: ReportUpdate,
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _authorize_report(db, user, report_id, REPORT_AUTHORS)
     report = _get_report(db, report_id)
     _ensure_editable(report)
 
@@ -180,7 +276,9 @@ def update_report(
         if changes["content"] is None:
             raise HTTPException(422, "Content cannot be null.")
 
-        report.status = ReportStatus.GENERATED
+        # Keep "returned" so the admin comment stays visible until resubmission.
+        if report.status != ReportStatus.RETURNED:
+            report.status = ReportStatus.GENERATED
 
     for field, value in changes.items():
         setattr(report, field, value)
@@ -199,8 +297,10 @@ def upload_media(
     report_id: int,
     background: BackgroundTasks,
     file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _authorize_report(db, user, report_id, REPORT_AUTHORS)
     report = _get_report(db, report_id)
     _ensure_editable(report)
 
@@ -258,8 +358,10 @@ def reprocess_video(
     report_id: int,
     media_id: int,
     background: BackgroundTasks,
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _authorize_report(db, user, report_id, REPORT_AUTHORS)
     report = _get_report(db, report_id)
     _ensure_editable(report)
 
@@ -289,8 +391,10 @@ def reprocess_video(
 def download_media(
     report_id: int,
     media_id: int,
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _authorize_report(db, user, report_id, REPORT_READERS)
     media = db.get(MediaFile, media_id)
 
     if not media or media.report_id != report_id:
@@ -315,8 +419,10 @@ def download_media(
 def delete_media(
     report_id: int,
     media_id: int,
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _authorize_report(db, user, report_id, REPORT_AUTHORS)
     report = _get_report(db, report_id)
     _ensure_editable(report)
 
@@ -336,17 +442,21 @@ def delete_media(
         logger.warning("Could not delete object %s", object_key)
 
 
+
 @router.post(
     "/reports/{report_id}/generate",
     response_model=ReportRead,
 )
 def generate_report(
     report_id: int,
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _authorize_report(db, user, report_id, REPORT_AUTHORS)
     report = _get_report(db, report_id)
     _ensure_editable(report)
 
+    # Wait until all videos have finished processing.
     if any(
         media.kind == MediaKind.VIDEO
         and media.processing_status in ("pending", "processing")
@@ -374,14 +484,23 @@ def generate_report(
 
     project = _get_project(db, report.project_id)
 
+    # ---------------------------------------------------------
+    # STEP 1: Generate the structured daily report.
+    # ---------------------------------------------------------
     try:
-        content, transcript = ai.generate_content(report, project.name)
+        content, transcript = ai.generate_content(
+            report,
+            project.name,
+        )
+
     except ai.AIConfigError as exc:
         raise HTTPException(503, str(exc))
+
     except ai.UnsupportedMediaError as exc:
         raise HTTPException(422, str(exc))
+
     except Exception as exc:
-        logger.exception("AI generation failed")
+        logger.exception("AI report generation failed")
 
         status_code = getattr(exc, "status_code", None)
 
@@ -396,7 +515,7 @@ def generate_report(
                 "Check the API key and model settings."
             )
         else:
-            detail = "AI generation failed. Please try again."
+            detail = "AI report generation failed. Please try again."
 
         raise HTTPException(502, detail)
 
@@ -404,9 +523,113 @@ def generate_report(
     report.transcript = transcript or None
     report.status = ReportStatus.GENERATED
 
+    db.flush()
+
+    # ---------------------------------------------------------
+    # STEP 2: Load previous reports for project comparison.
+    # ---------------------------------------------------------
+    previous_reports = list(
+        db.scalars(
+            select(DailyReport)
+            .where(
+                DailyReport.project_id == project.id,
+                DailyReport.report_date < report.report_date,
+            )
+            .options(selectinload(DailyReport.media))
+            .order_by(DailyReport.report_date.desc())
+            .limit(5)
+        ).all()
+    )
+
+    # ---------------------------------------------------------
+    # STEP 3: Identify project-specific construction stages.
+    # ---------------------------------------------------------
+    try:
+        predictions = ai.identify_project_stages(
+            report=report,
+            project=project,
+            previous_reports=previous_reports,
+            transcript=transcript or "",
+        )
+
+        # Remove old pending predictions so that a regeneration
+        # replaces unreviewed AI results, not PM decisions.
+        for existing in list(report.stage_assessments):
+            if existing.status == "pending":
+                db.delete(existing)
+
+        db.flush()
+
+        for prediction in predictions:
+            # Never overwrite a stage assessment already reviewed
+            # by the project manager.
+            reviewed_assessment = db.scalar(
+                select(ReportStageAssessment).where(
+                    ReportStageAssessment.report_id == report.id,
+                    ReportStageAssessment.predicted_stage_id
+                    == prediction["predicted_stage_id"],
+                    ReportStageAssessment.status.in_(
+                        ["confirmed", "corrected", "rejected"]
+                    ),
+                )
+            )
+
+            if reviewed_assessment:
+                continue
+
+            assessment = ReportStageAssessment(
+                report_id=report.id,
+                predicted_stage_id=prediction["predicted_stage_id"],
+                confidence_score=prediction["confidence_score"],
+                observations=prediction["observations"],
+                progress_observations=prediction[
+                    "progress_observations"
+                ],
+                evidence_media_ids=prediction["evidence_media_ids"],
+                criteria_met=prediction.get("criteria_met", []),
+                suggested_status=prediction.get("suggested_status"),
+                status="pending",
+            )
+
+            db.add(assessment)
+
+    except Exception:
+        # A stage-analysis failure must not destroy a successfully
+        # generated daily report.
+        logger.exception(
+            "Stage identification failed for report %s",
+            report.id,
+        )
+
+    # ---------------------------------------------------------
+    # STEP 4: Save report and AI assessments.
+    # ---------------------------------------------------------
     db.commit()
 
     return _get_report(db, report_id)
+
+
+def _apply_confirmed_progress(
+    stage: ProjectStage,
+    criteria_met: list[str],
+    suggested_status: str | None,
+) -> None:
+    """Record PM-confirmed evidence on the project's stage plan."""
+    criteria = stage.completion_criteria or []
+    met = set(stage.criteria_met or []) | (set(criteria_met) & set(criteria))
+
+    # New list so SQLAlchemy detects the JSON change.
+    stage.criteria_met = [criterion for criterion in criteria if criterion in met]
+
+    if stage.status == "completed":
+        return
+
+    all_met = bool(criteria) and len(stage.criteria_met) == len(criteria)
+
+    if all_met or (not criteria and suggested_status == "completed"):
+        stage.status = "completed"
+    else:
+        stage.status = "in_progress"
 
 
 @router.post(
@@ -417,20 +640,41 @@ def review_stage_assessment(
     report_id: int,
     assessment_id: int,
     payload: StageAssessmentReviewRequest,
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _authorize_report(db, user, report_id, REPORT_APPROVERS)
     report = _get_report(db, report_id)
-    _ensure_editable(report)
+    _ensure_submitted(report)
 
-    assessment = db.get(ReportStageAssessment, assessment_id)
+    assessment = db.scalar(
+        select(ReportStageAssessment).where(
+            ReportStageAssessment.id == assessment_id,
+            ReportStageAssessment.report_id == report_id,
+        )
+    )
 
-    if not assessment or assessment.report_id != report_id:
+    if not assessment:
         raise HTTPException(404, "Stage assessment not found.")
 
     if assessment.status != "pending":
         raise HTTPException(
             409,
             "This stage assessment has already been reviewed.",
+        )
+
+    # Ensure the AI prediction itself belongs to this report's project.
+    predicted_stage = db.scalar(
+        select(ProjectStage).where(
+            ProjectStage.id == assessment.predicted_stage_id,
+            ProjectStage.project_id == report.project_id,
+        )
+    )
+
+    if not predicted_stage:
+        raise HTTPException(
+            409,
+            "The predicted stage is not part of this project's stage plan.",
         )
 
     if payload.action == "confirm":
@@ -440,8 +684,13 @@ def review_stage_assessment(
                 "Do not provide a corrected stage when confirming.",
             )
 
-        assessment.confirmed_stage_id = assessment.predicted_stage_id
+        assessment.confirmed_stage_id = predicted_stage.id
         assessment.status = "confirmed"
+        _apply_confirmed_progress(
+            predicted_stage,
+            assessment.criteria_met or [],
+            assessment.suggested_status,
+        )
 
     elif payload.action == "correct":
         if payload.corrected_stage_id is None:
@@ -465,6 +714,9 @@ def review_stage_assessment(
 
         assessment.confirmed_stage_id = corrected_stage.id
         assessment.status = "corrected"
+        # The AI's criteria belong to the predicted stage, so only record
+        # that work is under way on the corrected stage.
+        _apply_confirmed_progress(corrected_stage, [], None)
 
     elif payload.action == "reject":
         if payload.corrected_stage_id is not None:
@@ -476,9 +728,13 @@ def review_stage_assessment(
         assessment.confirmed_stage_id = None
         assessment.status = "rejected"
 
-    assessment.reviewed_by = payload.reviewed_by
+    assessment.reviewed_by = user.full_name
     assessment.reviewed_at = datetime.now(timezone.utc)
-    assessment.review_notes = payload.review_notes
+    assessment.review_notes = (
+        payload.review_notes.strip()
+        if payload.review_notes and payload.review_notes.strip()
+        else None
+    )
 
     db.commit()
 
@@ -492,20 +748,92 @@ def review_stage_assessment(
 def approve_report(
     report_id: int,
     payload: ApproveRequest,
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _authorize_report(db, user, report_id, REPORT_APPROVERS)
+    report = _get_report(db, report_id)
+    _ensure_submitted(report)
+
+    pending = [
+        assessment
+        for assessment in report.stage_assessments
+        if assessment.status == "pending"
+    ]
+
+    if pending:
+        raise HTTPException(
+            422,
+            f"Review the {len(pending)} pending stage suggestion(s) before "
+            "approving.",
+        )
+
+    report.status = ReportStatus.APPROVED
+    report.approved_by = user.full_name
+    report.approved_at = datetime.now(timezone.utc)
+
+    db.commit()
+
+    return _get_report(db, report_id)
+
+
+@router.post(
+    "/reports/{report_id}/submit",
+    response_model=ReportRead,
+)
+def submit_report(
+    report_id: int,
+    payload: SubmitRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _authorize_report(db, user, report_id, REPORT_AUTHORS)
     report = _get_report(db, report_id)
     _ensure_editable(report)
 
     if not report.content:
         raise HTTPException(
             422,
-            "Generate or write the report content first.",
+            "Generate or write the report content before submitting.",
         )
 
-    report.status = ReportStatus.APPROVED
-    report.approved_by = payload.approved_by
-    report.approved_at = datetime.now(timezone.utc)
+    if any(
+        media.kind == MediaKind.VIDEO
+        and media.processing_status in ("pending", "processing")
+        for media in report.media
+    ):
+        raise HTTPException(
+            409,
+            "Videos are still being analysed. Submit once they finish.",
+        )
+
+    report.status = ReportStatus.SUBMITTED
+    report.submitted_by = user.full_name
+    report.submitted_at = datetime.now(timezone.utc)
+
+    db.commit()
+
+    return _get_report(db, report_id)
+
+
+@router.post(
+    "/reports/{report_id}/return",
+    response_model=ReportRead,
+)
+def return_report(
+    report_id: int,
+    payload: ReturnRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _authorize_report(db, user, report_id, REPORT_APPROVERS)
+    report = _get_report(db, report_id)
+    _ensure_submitted(report)
+
+    report.status = ReportStatus.RETURNED
+    report.review_comment = (
+        f"{payload.comment.strip()} (returned by {user.full_name})"
+    )
 
     db.commit()
 
@@ -515,8 +843,10 @@ def approve_report(
 @router.get("/reports/{report_id}/pdf")
 def download_pdf(
     report_id: int,
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _authorize_report(db, user, report_id, REPORT_READERS)
     report = _get_report(db, report_id)
 
     if not report.content:

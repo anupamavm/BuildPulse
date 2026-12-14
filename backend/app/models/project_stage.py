@@ -35,6 +35,17 @@ class ProjectStage(Base):
         default=list,
     )
 
+    # Completion criteria confirmed as met, through PM review of AI
+    # assessments or ticked manually. Drives the stage's progress.
+    criteria_met: Mapped[list] = mapped_column(
+        JSON,
+        nullable=False,
+        default=list,
+    )
+
+    # Planned working duration. Also weights the stage in project progress.
+    duration_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
     planned_start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     planned_end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
 

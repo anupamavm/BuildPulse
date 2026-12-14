@@ -74,6 +74,19 @@ class ReportStageAssessment(Base):
         default=list,
     )
 
+    # Completion criteria of the predicted stage that the evidence shows met.
+    criteria_met: Mapped[list] = mapped_column(
+        JSON,
+        nullable=False,
+        default=list,
+    )
+
+    # "in_progress" or "completed", as suggested by the AI.
+    suggested_status: Mapped[str | None] = mapped_column(
+        String(20),
+        nullable=True,
+    )
+
     status: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
