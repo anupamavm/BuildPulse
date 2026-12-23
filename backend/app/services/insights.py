@@ -12,10 +12,10 @@ from collections import defaultdict
 from datetime import date, timedelta
 
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.models.project import Project
+from app.models.project import Project, ProjectStatus
 from app.models.project_stage import ProjectStage
 from app.models.report import DailyReport, ReportStatus
 from app.models.report_stage_assessment import ReportStageAssessment
@@ -30,7 +30,7 @@ MIN_WEEKS = 2
 MAX_WEEKS = 26
 
 # An in-progress stage with no confirmed evidence for this long, while the
-# site is still reporting, is flagged as stalled.
+# site is still reporting and stage reviews are in use, is flagged as stalled.
 STALL_DAYS = 14
 
 # Assessment review outcomes that count as confirmed evidence for a stage.
@@ -245,6 +245,9 @@ def _stage_health(
             evidence[assessment.confirmed_stage_id].append(report.report_date)
 
     reported_recently = any((today - r.report_date).days < STALL_DAYS for r in reports)
+    # Without any confirmed stage reviews there is no evidence either way,
+    # so no stage is called stalled.
+    reviews_in_use = bool(evidence)
 
     result = []
     for stage in sorted(stages, key=lambda s: s.sequence):
@@ -262,6 +265,7 @@ def _stage_health(
         elif (
             stage.status == "in_progress"
             and reported_recently
+            and reviews_in_use
             and (not dates or (today - dates[-1]).days >= STALL_DAYS)
         ):
             health = "stalled"
@@ -635,3 +639,188 @@ def generate_weekly_summary(
     db.commit()
     db.refresh(summary)
     return summary
+
+
+# --- Portfolio --------------------------------------------------------------
+
+# Recent window for the portfolio: delays and stalls over the last 4 weeks.
+PORTFOLIO_DAYS = 28
+PORTFOLIO_STATUSES = (ProjectStatus.ACTIVE, ProjectStatus.ON_HOLD)
+
+# Health thresholds. "Behind" = % of planned time used minus % progress.
+BEHIND_AT_RISK = 20
+BEHIND_WATCH = 10
+NO_REPORT_AT_RISK_DAYS = 7
+NO_REPORT_WATCH_DAYS = 3
+
+HEALTH_ORDER = {"at_risk": 0, "watch": 1, "on_track": 2}
+
+
+def _project_health(row: dict, active: bool) -> tuple[str, list[str]]:
+    """Health rating and the reasons for it, worst reasons first."""
+    at_risk: list[str] = []
+    watch: list[str] = []
+
+    behind = row["behind_points"]
+    if behind is not None and behind >= BEHIND_AT_RISK and active:
+        at_risk.append(f"{behind} points behind planned time")
+    elif behind is not None and behind >= BEHIND_WATCH:
+        watch.append(f"{behind} points behind planned time")
+
+    if row["overdue_stages"]:
+        at_risk.append(f"{row['overdue_stages']} overdue stage{'s' if row['overdue_stages'] > 1 else ''}")
+    if row["late_start_stages"]:
+        watch.append(f"{row['late_start_stages']} stage{'s' if row['late_start_stages'] > 1 else ''} not started on time")
+    if row["stalled_stages"]:
+        watch.append(f"{row['stalled_stages']} stage{'s' if row['stalled_stages'] > 1 else ''} with no recent work")
+
+    # A paused project isn't expected to report.
+    gap = row["days_since_last_report"]
+    if active:
+        if gap is None:
+            watch.append("No daily reports yet")
+        elif gap > NO_REPORT_AT_RISK_DAYS:
+            at_risk.append(f"No report for {gap} days")
+        elif gap > NO_REPORT_WATCH_DAYS:
+            watch.append(f"No report for {gap} days")
+
+    for cause in row["active_recurring_delays"]:
+        watch.append(f"Recurring delay: {cause}")
+
+    if at_risk:
+        return "at_risk", at_risk + watch
+    if watch:
+        return "watch", watch
+    return "on_track", []
+
+
+def portfolio(db: Session, scope=None, today: date | None = None) -> dict:
+    """One health row per active or on-hold project the user can see,
+    plus totals and the delay causes shared across projects.
+
+    scope is a SQL condition from deps.project_scope (None = every project).
+    """
+    today = today or date.today()
+    since = today - timedelta(days=PORTFOLIO_DAYS - 1)
+
+    query = (
+        select(Project)
+        .options(selectinload(Project.stages))
+        .where(Project.status.in_(PORTFOLIO_STATUSES))
+        .order_by(Project.name)
+    )
+    if scope is not None:
+        query = query.where(scope)
+    projects = list(db.scalars(query).all())
+    ids = [p.id for p in projects]
+
+    recent: dict[int, list[DailyReport]] = defaultdict(list)
+    last_report: dict[int, date] = {}
+    pending_approval: dict[int, int] = defaultdict(int)
+
+    if ids:
+        for report in db.scalars(
+            select(DailyReport)
+            .options(selectinload(DailyReport.stage_assessments))
+            .where(
+                DailyReport.project_id.in_(ids),
+                DailyReport.report_date >= since,
+                DailyReport.report_date <= today,
+                DailyReport.content.is_not(None),
+            )
+            .order_by(DailyReport.report_date)
+        ).all():
+            recent[report.project_id].append(report)
+
+        last_report = dict(
+            db.execute(
+                select(DailyReport.project_id, func.max(DailyReport.report_date))
+                .where(DailyReport.project_id.in_(ids))
+                .group_by(DailyReport.project_id)
+            ).all()
+        )
+        pending_approval.update(
+            db.execute(
+                select(DailyReport.project_id, func.count())
+                .where(
+                    DailyReport.project_id.in_(ids),
+                    DailyReport.status == ReportStatus.SUBMITTED,
+                )
+                .group_by(DailyReport.project_id)
+            ).all()
+        )
+
+    rows = []
+    causes: dict[str, dict] = {}
+
+    for project in projects:
+        reports = recent[project.id]
+        issues = _recurring_issues(reports, today)
+        stages = _stage_health(list(project.stages), reports, today)
+        progress = ProjectRead.model_validate(project).progress_percent
+        elapsed = _time_elapsed_percent(project, today)
+        last = last_report.get(project.id)
+
+        for group in issues:
+            cause = causes.setdefault(
+                group["category"],
+                {"category": group["category"], "label": group["label"], "projects": 0, "report_days": 0},
+            )
+            cause["projects"] += 1
+            cause["report_days"] += group["report_days"]
+
+        current = [s["name"] for s in stages if s["status"] == "in_progress"]
+        row = {
+            "id": project.id,
+            "name": project.name,
+            "code": project.code,
+            "client_name": project.client_name,
+            "location": project.location,
+            "status": project.status.value,
+            "expected_completion_date": project.expected_completion_date,
+            "progress_percent": progress,
+            "time_elapsed_percent": elapsed,
+            # Without stages progress is always 0%, which says nothing.
+        "behind_points": (
+            elapsed - progress if elapsed is not None and project.stages else None
+        ),
+            "current_stages": current,
+            "last_report_date": last,
+            "days_since_last_report": (today - last).days if last else None,
+            "report_days_last_7": sum(1 for r in reports if (today - r.report_date).days < 7),
+            "reports_awaiting_approval": pending_approval.get(project.id, 0),
+            "overdue_stages": sum(1 for s in stages if s["health"] == "overdue"),
+            "late_start_stages": sum(1 for s in stages if s["health"] == "late_start"),
+            "stalled_stages": sum(1 for s in stages if s["health"] == "stalled"),
+            "active_recurring_delays": [
+                g["label"] for g in issues if g["recurring"] and g["active"]
+            ],
+        }
+        row["health"], row["reasons"] = _project_health(
+            row, project.status == ProjectStatus.ACTIVE
+        )
+        rows.append(row)
+
+    rows.sort(key=lambda r: (HEALTH_ORDER[r["health"]], -(r["behind_points"] or 0), r["name"]))
+
+    return {
+        "today": today,
+        "window_days": PORTFOLIO_DAYS,
+        "totals": {
+            "projects": len(rows),
+            "at_risk": sum(1 for r in rows if r["health"] == "at_risk"),
+            "watch": sum(1 for r in rows if r["health"] == "watch"),
+            "on_track": sum(1 for r in rows if r["health"] == "on_track"),
+            "reports_awaiting_approval": sum(r["reports_awaiting_approval"] for r in rows),
+            "not_reporting": sum(
+                1 for r in rows
+                if r["status"] == "active"
+                and (r["days_since_last_report"] is None or r["days_since_last_report"] > NO_REPORT_WATCH_DAYS)
+            ),
+            "overdue_stages": sum(r["overdue_stages"] for r in rows),
+        },
+        "delay_causes": sorted(
+            causes.values(), key=lambda c: (-c["projects"], -c["report_days"], c["label"])
+        ),
+        "projects": rows,
+    }

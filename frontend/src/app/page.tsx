@@ -22,6 +22,9 @@ export default function Dashboard() {
 				? "Open a project or create one from a template."
 				: "See the projects you're assigned to, their progress and next steps.",
 		},
+		...(can.readReports
+			? [{ href: "/portfolio", title: "Portfolio", text: "Every active project's health: schedule, reporting, approvals and delays." }]
+			: []),
 		...(can.manageMaterials
 			? [{ href: "/materials", title: "Materials & vendors", text: "Lead times, vendor contacts and the order schedule." }]
 			: []),

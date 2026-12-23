@@ -52,6 +52,7 @@ export default function NavBar() {
 	const links: NavLink[] = [
 		{ href: "/", label: "Dashboard", show: true },
 		{ href: "/projects", label: "Projects", show: true },
+		{ href: "/portfolio", label: "Portfolio", show: can.readReports },
 		{ href: "/materials", label: "Materials", show: can.manageMaterials },
 		{ href: "/admin/templates", label: "Templates", show: can.manageTemplates },
 		{ href: "/admin/clients", label: "Clients", show: can.manageClients },

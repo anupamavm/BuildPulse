@@ -74,7 +74,7 @@ Open a project and choose **Progress & trends** (`/projects/<id>/insights`).
 - [x] Stage schedule health (overdue, late start, no recent confirmed work) and progress against time used.
 - [x] AI weekly progress summaries, stored per project and week.
 - [x] Track work activities against each stage's planned activities (confirmed through stage review, or matched from the reported work), and list reported work that matches no planned activity.
-- [ ] Portfolio dashboard across all projects for project managers.
+- [x] Portfolio dashboard across all projects (`/portfolio`): health rating with reasons (schedule, overdue or stalled stages, reporting gaps, recurring delays), reports awaiting approval, and delay causes shared across projects.
 - [ ] Weekly summary email to clients.
 
 ## Notes

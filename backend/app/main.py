@@ -11,7 +11,7 @@ from app.database import engine
 from app.api.assist import router as assist_router
 from app.api.auth import router as auth_router
 from app.api.digest import router as digest_router
-from app.api.insights import router as insights_router
+from app.api.insights import portfolio_router, router as insights_router
 from app.api.notifications import router as notifications_router
 from app.api.procurement import router as procurement_router
 from app.api.project import router as projects_router
@@ -52,6 +52,7 @@ app.include_router(procurement_router)
 app.include_router(notifications_router)
 app.include_router(digest_router)
 app.include_router(insights_router)
+app.include_router(portfolio_router)
 app.include_router(assist_router)
 
 

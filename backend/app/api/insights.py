@@ -13,7 +13,13 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.api.deps import REPORT_READERS, ensure_role, get_accessible_project, get_current_user
+from app.api.deps import (
+    REPORT_READERS,
+    ensure_role,
+    get_accessible_project,
+    get_current_user,
+    project_scope,
+)
 from app.database import get_db
 from app.models.project import Project
 from app.models.user import User
@@ -27,6 +33,25 @@ router = APIRouter(
     tags=["Construction intelligence"],
     dependencies=[Depends(get_current_user)],
 )
+
+
+# Across projects, so it can't sit under /projects/{project_id}.
+portfolio_router = APIRouter(
+    prefix="/api/v1/portfolio",
+    tags=["Construction intelligence"],
+    dependencies=[Depends(get_current_user)],
+)
+
+
+@portfolio_router.get("")
+def portfolio(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Health of every active or on-hold project the user can see:
+    schedule, reporting, approvals, stages and recurring delays."""
+    ensure_role(user, REPORT_READERS)
+    return insights.portfolio(db, scope=project_scope(user))
 
 
 class WeeklySummaryRead(BaseModel):
