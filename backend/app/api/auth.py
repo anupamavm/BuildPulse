@@ -19,17 +19,66 @@ router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
 # Simple in-memory brute-force guard: per email and per client address.
 _ATTEMPT_WINDOW_SECONDS = 15 * 60
 _MAX_ATTEMPTS = 8
+# Past this many tracked keys, expired ones are swept so a flood of made-up
+# emails can't grow memory without limit.
+_SWEEP_AT = 10_000
 _failed: dict[str, deque] = defaultdict(deque)
+
+# Checked when the email is unknown, so a wrong email takes as long as a
+# wrong password and response times don't reveal who has an account.
+_dummy_hash: str | None = None
+
+
+def _expire(key: str, cutoff: float) -> int:
+    attempts = _failed.get(key)
+    if attempts is None:
+        return 0
+    while attempts and attempts[0] < cutoff:
+        attempts.popleft()
+    if not attempts:
+        del _failed[key]
+        return 0
+    return len(attempts)
 
 
 def _too_many(key: str) -> bool:
-    attempts = _failed[key]
-    cutoff = time.monotonic() - _ATTEMPT_WINDOW_SECONDS
+    return _expire(key, time.monotonic() - _ATTEMPT_WINDOW_SECONDS) >= _MAX_ATTEMPTS
 
-    while attempts and attempts[0] < cutoff:
-        attempts.popleft()
 
-    return len(attempts) >= _MAX_ATTEMPTS
+def _record_failure(keys: tuple[str, ...]) -> None:
+    now = time.monotonic()
+    if len(_failed) >= _SWEEP_AT:
+        cutoff = now - _ATTEMPT_WINDOW_SECONDS
+        for key in list(_failed):
+            _expire(key, cutoff)
+    for key in keys:
+        _failed[key].append(now)
+
+
+def _client_address(request: Request) -> str:
+    """The visitor's address, for the per-address limit.
+
+    In production every request comes through Cloudflare, which sets
+    CF-Connecting-IP to the visitor's real address and can't be made to
+    pass on a forged one. X-Forwarded-For isn't used: its first entry is
+    whatever the visitor sent, and uvicorn (trusting all proxies) would
+    report that as the client. Without Cloudflare (local development) the
+    direct connection is used.
+    """
+    forwarded = request.headers.get("cf-connecting-ip", "").strip()
+    if forwarded:
+        return forwarded[:64]
+    return request.client.host if request.client else "unknown"
+
+
+def _password_matches(user: User | None, password: str) -> bool:
+    global _dummy_hash
+    if user is None:
+        if _dummy_hash is None:
+            _dummy_hash = security.hash_password("not-a-real-password")
+        security.verify_password(password, _dummy_hash)
+        return False
+    return security.verify_password(password, user.password_hash)
 
 
 class LoginRequest(BaseModel):
@@ -68,8 +117,7 @@ def login(
     db: Session = Depends(get_db),
 ):
     email = payload.email.strip().lower()
-    client = request.client.host if request.client else "unknown"
-    keys = (f"email:{email}", f"ip:{client}")
+    keys = (f"email:{email}", f"ip:{_client_address(request)}")
 
     if any(_too_many(key) for key in keys):
         raise HTTPException(
@@ -78,14 +126,9 @@ def login(
 
     user = db.scalar(select(User).where(func.lower(User.email) == email))
 
-    if (
-        not user
-        or not user.is_active
-        or not security.verify_password(payload.password, user.password_hash)
-    ):
-        now = time.monotonic()
-        for key in keys:
-            _failed[key].append(now)
+    # Check the password first so inactive accounts take as long as others.
+    if not _password_matches(user, payload.password) or not user.is_active:
+        _record_failure(keys)
         raise HTTPException(401, "Incorrect email or password.")
 
     _failed.pop(keys[0], None)
