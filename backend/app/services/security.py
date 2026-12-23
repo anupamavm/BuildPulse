@@ -11,8 +11,18 @@ logger = logging.getLogger(__name__)
 
 ALGORITHM = "HS256"
 
+# HS256 needs a key of at least 32 bytes to be as strong as the hash.
+MIN_SECRET_BYTES = 32
+
 if settings.jwt_secret:
     _SECRET = settings.jwt_secret
+    if len(_SECRET.encode()) < MIN_SECRET_BYTES:
+        logger.warning(
+            "JWT_SECRET is shorter than %s bytes, so session tokens are easier "
+            "to forge. Set a long random value, e.g. the output of: "
+            "python -c \"import secrets; print(secrets.token_urlsafe(48))\"",
+            MIN_SECRET_BYTES,
+        )
 else:
     _SECRET = secrets.token_urlsafe(48)
     logger.warning(

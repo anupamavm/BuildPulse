@@ -1,10 +1,11 @@
 # CI/CD with GitHub Actions
 
-Two workflows:
+Three workflows:
 
 | Workflow | Runs on | What it does |
 | --- | --- | --- |
 | [`ci.yml`](workflows/ci.yml) | Every pull request and every push to `main` (also by hand) | Three checks: **Frontend** type-checks and builds the production app. **Backend** imports the app, applies the migrations to an empty Postgres, runs `alembic check` (the models must match the migrations), undoes and re-applies the migrations, then runs the test suite (`backend/tests`). **Deploy files** runs `terraform fmt`/`validate`, the Ansible syntax check and `ansible-lint`, and validates `docker-compose.prod.yml`. |
+| [`audit.yml`](workflows/audit.yml) | Every pull request and push to `main`, Mondays 03:00 UTC, and by hand | Checks frontend (`npm audit`, high and critical) and backend (`pip-audit`) packages for known vulnerabilities. **Doesn't block deploys**, so a newly published vulnerability can't stop unrelated releases; GitHub emails you when the weekly run fails. Reviewed exceptions are listed, with reasons, in the workflow. |
 | [`deploy.yml`](workflows/deploy.yml) | After CI **passes** on a push to `main`, or by hand from **Actions → Deploy → Run workflow** | Joins your Tailscale network, then runs the same Ansible deploy as `./deploy.sh --tags deploy` for that exact commit. |
 
 ```

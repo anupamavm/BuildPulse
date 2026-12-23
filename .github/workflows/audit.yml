@@ -1,0 +1,52 @@
+# Checks the frontend and backend packages for known vulnerabilities.
+# Kept out of the CI workflow on purpose: a vulnerability published today
+# in a library shouldn't block deploys of unrelated changes. Failures show
+# on the commit and in the Actions tab, and GitHub emails you when the
+# weekly run fails. See .github/DEPLOY.md.
+name: Dependency audit
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 3 * * 1" # Mondays 03:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  npm:
+    name: Frontend packages (npm audit)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Reads package-lock.json; nothing is installed.
+      - run: npm audit --audit-level=high
+
+  python:
+    name: Backend packages (pip-audit)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pip-audit
+      # Ignored, after review:
+      #   CVE-2026-137940 (Pillow): a crash in ImageMath divide/modulo with a
+      #   crafted TIFF. The app never uses ImageMath; Pillow is only there
+      #   for reportlab's PDF images. No fixed release yet.
+      - run: >-
+          pip-audit -r requirements-dev.txt --progress-spinner off
+          --ignore-vuln CVE-2026-137940
