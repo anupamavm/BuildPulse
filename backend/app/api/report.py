@@ -11,7 +11,6 @@ from fastapi import (
     Depends,
     File,
     HTTPException,
-    Response,
     UploadFile,
     status,
 )
@@ -27,6 +26,7 @@ from app.api.deps import (
     get_accessible_project,
     get_current_user,
 )
+from app.api.files import file_response
 from app.config import settings
 from app.database import get_db
 from app.models.user import User
@@ -405,11 +405,7 @@ def download_media(
     except (BotoCoreError, ClientError):
         raise HTTPException(502, "Could not read the file.")
 
-    return Response(
-        content=data,
-        media_type=media.content_type,
-        headers={"X-Content-Type-Options": "nosniff"},
-    )
+    return file_response(data, media_type=media.content_type, filename=media.filename)
 
 
 @router.delete(
@@ -856,12 +852,10 @@ def download_pdf(
     project = _get_project(db, report.project_id)
     data = pdf.build_pdf(report, project)
 
-    return Response(
-        content=data,
+    return file_response(
+        data,
         media_type="application/pdf",
-        headers={
-            "Content-Disposition": (
-                f'attachment; filename="{project.code}-{report.report_date}.pdf"'
-            )
-        },
+        filename=f"{project.code}-{report.report_date}.pdf",
+        disposition="attachment",
+        uploaded=False,
     )

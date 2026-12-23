@@ -31,6 +31,7 @@ from app.api.deps import (
     project_scope,
     require_roles,
 )
+from app.api.files import file_response
 from app.config import settings
 from app.database import get_db
 from app.models.user import Client, ProjectMember, User, UserRole
@@ -566,13 +567,7 @@ def get_baseline_photo_file(
             detail="Could not retrieve the baseline photo.",
         )
 
-    return Response(
-        content=data,
-        media_type=photo.content_type,
-        headers={
-            "Content-Disposition": f'inline; filename="{photo.filename}"'
-        },
-    )
+    return file_response(data, media_type=photo.content_type, filename=photo.filename)
 
 
 @router.delete(
