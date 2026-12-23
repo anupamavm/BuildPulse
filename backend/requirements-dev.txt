@@ -1,0 +1,4 @@
+# Test tools, on top of the app's requirements. Not in the production image.
+-r requirements.txt
+pytest==8.3.4
+httpx==0.28.1

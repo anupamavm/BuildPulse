@@ -12,7 +12,7 @@ from collections import defaultdict
 from datetime import date, timedelta
 
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import Text, cast, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.project import Project, ProjectStatus
@@ -89,6 +89,11 @@ _NO_ISSUE = re.compile(
 )
 
 
+# Reports with content. JSON columns store Python None as JSON null, not
+# SQL NULL, so "IS NOT NULL" alone would let an emptied report through.
+HAS_CONTENT = func.coalesce(cast(DailyReport.content, Text), "null") != "null"
+
+
 def week_start_of(day: date) -> date:
     """The Monday of the week containing `day`."""
     return day - timedelta(days=day.weekday())
@@ -125,7 +130,7 @@ def _load_reports(db: Session, project_id: int, start: date, end: date) -> list[
                 DailyReport.project_id == project_id,
                 DailyReport.report_date >= start,
                 DailyReport.report_date <= end,
-                DailyReport.content.is_not(None),
+                HAS_CONTENT,
             )
             .order_by(DailyReport.report_date)
         ).all()
@@ -726,7 +731,7 @@ def portfolio(db: Session, scope=None, today: date | None = None) -> dict:
                 DailyReport.project_id.in_(ids),
                 DailyReport.report_date >= since,
                 DailyReport.report_date <= today,
-                DailyReport.content.is_not(None),
+                HAS_CONTENT,
             )
             .order_by(DailyReport.report_date)
         ).all():

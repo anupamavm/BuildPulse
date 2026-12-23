@@ -17,6 +17,7 @@ from app.models.report import DailyReport, ReportStatus
 from app.models.user import Client, ProjectMember, User, UserRole
 from app.models.weekly_summary import WeeklySummary
 from app.services import procurement
+from app.services.insights import HAS_CONTENT
 
 MANAGER_ROLES = {UserRole.SUPER_ADMIN, UserRole.ADMIN}
 AUTHOR_ROLES = {UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.SUPERVISOR}
@@ -231,7 +232,7 @@ def collect(
                     DailyReport.project_id.in_(project_ids),
                     DailyReport.report_date >= last_week,
                     DailyReport.report_date < last_week + timedelta(days=7),
-                    DailyReport.content.is_not(None),
+                    HAS_CONTENT,
                 )
                 .group_by(DailyReport.project_id)
             ).all()

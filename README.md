@@ -39,6 +39,20 @@ To also delete local database, Redis and object-storage data:
 docker compose down -v
 ```
 
+## Tests
+
+The backend tests (`backend/tests`) run against their own database: the
+app's database name with `_test` added. It is created if missing and emptied
+before each test, so your data is never touched. With the stack running:
+
+```bash
+docker compose exec api pip install -r requirements-dev.txt   # once per container
+docker compose exec api pytest
+```
+
+CI runs them on every push and pull request, and a failing test stops the
+deploy. AI calls and email are replaced with fakes in the tests.
+
 ## Hosting
 
 To run it on a free Oracle Cloud server with a public HTTPS address

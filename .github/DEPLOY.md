@@ -4,7 +4,7 @@ Two workflows:
 
 | Workflow | Runs on | What it does |
 | --- | --- | --- |
-| [`ci.yml`](workflows/ci.yml) | Every pull request and every push to `main` (also by hand) | Three checks: **Frontend** type-checks and builds the production app. **Backend** imports the app, applies the migrations to an empty Postgres, runs `alembic check` (the models must match the migrations), then undoes and re-applies the migrations. **Deploy files** runs `terraform fmt`/`validate`, the Ansible syntax check and `ansible-lint`, and validates `docker-compose.prod.yml`. |
+| [`ci.yml`](workflows/ci.yml) | Every pull request and every push to `main` (also by hand) | Three checks: **Frontend** type-checks and builds the production app. **Backend** imports the app, applies the migrations to an empty Postgres, runs `alembic check` (the models must match the migrations), undoes and re-applies the migrations, then runs the test suite (`backend/tests`). **Deploy files** runs `terraform fmt`/`validate`, the Ansible syntax check and `ansible-lint`, and validates `docker-compose.prod.yml`. |
 | [`deploy.yml`](workflows/deploy.yml) | After CI **passes** on a push to `main`, or by hand from **Actions → Deploy → Run workflow** | Joins your Tailscale network, then runs the same Ansible deploy as `./deploy.sh --tags deploy` for that exact commit. |
 
 ```
