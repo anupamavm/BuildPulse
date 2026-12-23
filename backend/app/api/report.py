@@ -7,7 +7,6 @@ from datetime import datetime, timezone
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import (
     APIRouter,
-    BackgroundTasks,
     Depends,
     File,
     HTTPException,
@@ -295,7 +294,6 @@ def update_report(
 )
 def upload_media(
     report_id: int,
-    background: BackgroundTasks,
     file: UploadFile = File(...),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -344,7 +342,7 @@ def upload_media(
     db.refresh(media)
 
     if kind == MediaKind.VIDEO:
-        background.add_task(video.process_video, media.id)
+        video.queue(db, media)
 
     return media
 
@@ -357,7 +355,6 @@ def upload_media(
 def reprocess_video(
     report_id: int,
     media_id: int,
-    background: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -373,16 +370,10 @@ def reprocess_video(
     if media.kind != MediaKind.VIDEO:
         raise HTTPException(422, "Only videos can be processed.")
 
-    if media.processing_status in ("pending", "processing"):
+    if video.is_busy(media):
         raise HTTPException(409, "This video is already being processed.")
 
-    media.processing_status = "pending"
-    media.processing_error = None
-
-    db.commit()
-    db.refresh(media)
-
-    background.add_task(video.process_video, media.id)
+    video.queue(db, media)
 
     return media
 
@@ -453,11 +444,7 @@ def generate_report(
     _ensure_editable(report)
 
     # Wait until all videos have finished processing.
-    if any(
-        media.kind == MediaKind.VIDEO
-        and media.processing_status in ("pending", "processing")
-        for media in report.media
-    ):
+    if any(video.is_busy(media) for media in report.media):
         raise HTTPException(
             409,
             "Videos are still being analysed. Try again shortly.",
@@ -794,11 +781,7 @@ def submit_report(
             "Generate or write the report content before submitting.",
         )
 
-    if any(
-        media.kind == MediaKind.VIDEO
-        and media.processing_status in ("pending", "processing")
-        for media in report.media
-    ):
+    if any(video.is_busy(media) for media in report.media):
         raise HTTPException(
             409,
             "Videos are still being analysed. Submit once they finish.",

@@ -76,11 +76,11 @@ To run it on a free Oracle Cloud server with a public HTTPS address
 
 ### Phase 2 — Video intelligence
 
-- FFmpeg frame extraction.
-- Video audio transcription.
-- AI visual analysis.
-- Timestamp-linked observations.
-- Video processing status and error handling.
+- [x] FFmpeg frame extraction (one frame every 15 seconds, at most 12).
+- [x] Video audio transcription.
+- [x] AI visual analysis.
+- [x] Timestamp-linked observations.
+- [x] Video processing status and error handling. Videos are processed by the Celery `worker`, so an API restart or deploy doesn't lose them. A run is stopped after 25 minutes, and one still unfinished after 30 minutes (for example, the worker restarted mid-run) is marked failed so it can be retried.
 
 ### Phase 3 — Construction intelligence
 
@@ -99,9 +99,9 @@ Open a project and choose **Progress & trends** (`/projects/<id>/insights`).
 - This is a local development setup, not production configuration.
 - Change the example credentials before exposing any service outside your machine.
 - MinIO's bucket is created automatically on first upload.
-- FFmpeg is installed in the backend image for upcoming video/audio processing.
-- The Celery worker runs background jobs; the `beat` service schedules the daily summary email (checked every 5 minutes; time, time zone and recipients are set on the **Daily email** page). Run only one `beat`.
+- FFmpeg is installed in the backend image; the `worker` uses it to process videos.
+- The Celery worker runs background jobs (video processing, the daily summary email). The `beat` service schedules the daily summary email (checked every 5 minutes; time, time zone and recipients are set on the **Daily email** page) and, also every 5 minutes, frees videos whose processing run was lost. Run only one `beat`. Without a running `worker`, uploaded videos stay "pending" until they are marked failed.
 - Daily reporting (Phase 1): open a project's "Daily reports" page, add notes, upload photos/video/audio, generate the AI report, edit it, approve it, then download the PDF. Approved reports are locked.
-- AI generation calls Gemini first (`GEMINI_API_KEY`, `AI_MODEL`, default `gemini-2.5-flash`) and falls back to Groq (`GROQ_API_KEY`), which also transcribes audio. Set both in `.env` and restart the `api` container after changing them. Only photos (the first 12, each under 3 MB; analysed 3 at a time) and voice notes feed the report in Phase 1; videos are stored for Phase 2.
+- AI generation calls Gemini first (`GEMINI_API_KEY`, `AI_MODEL`, default `gemini-2.5-flash`) and falls back to Groq (`GROQ_API_KEY`), which also transcribes audio. Set both in `.env` and restart the `api` container after changing them. Photos (the first 12, each under 3 MB; analysed 3 at a time), voice notes and analysed videos (frame observations and speech) feed the report.
 - Uploads are limited to 100 MB per file (`MAX_UPLOAD_MB`).
 - After adding new frontend routes, run `docker compose restart frontend` if Next.js returns 404 for them.

@@ -4,7 +4,12 @@ import logging
 import math
 import subprocess
 import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+from celery.exceptions import SoftTimeLimitExceeded
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.models.report import MediaFile, MediaKind
@@ -16,6 +21,13 @@ FRAME_EVERY_SEC = 15
 MAX_FRAMES = 12
 MAX_AUDIO_BYTES = ai.MAX_AUDIO_BYTES
 FFMPEG_TIMEOUT = 120
+
+# The worker stops a run after 25 minutes (app/tasks.py), so one still pending
+# or processing after STUCK_AFTER was lost (worker restarted, queue down).
+STUCK_AFTER = timedelta(minutes=30)
+ACTIVE = ("pending", "processing")
+INTERRUPTED = "Processing was interrupted. Retry processing."
+NOT_STARTED = "Video processing could not be started. Retry in a minute."
 
 
 class VideoError(Exception):
@@ -174,14 +186,83 @@ def _friendly_error(exc: Exception) -> str:
     if isinstance(exc, (VideoError, ai.AIConfigError)):
         return str(exc)
 
+    if isinstance(exc, SoftTimeLimitExceeded):
+        return "Video processing took too long. Try a shorter clip."
+
     if getattr(exc, "status_code", None) in (429, 500, 502, 503, 504):
         return "The AI service is busy. Retry processing in a minute."
 
     return "Video analysis failed. Retry processing."
 
 
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def is_stuck(media: MediaFile, now: datetime | None = None) -> bool:
+    """A run that should have finished long ago and never will."""
+    if media.processing_status not in ACTIVE:
+        return False
+    started = media.processing_started_at
+    if started is None:
+        # Queued before this column existed, by the old in-process runner.
+        return True
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=timezone.utc)
+    return (now or _now()) - started > STUCK_AFTER
+
+
+def is_busy(media: MediaFile) -> bool:
+    """Still being analysed, so the report should wait for it."""
+    return (
+        media.kind == MediaKind.VIDEO
+        and media.processing_status in ACTIVE
+        and not is_stuck(media)
+    )
+
+
+def queue(db: Session, media: MediaFile) -> None:
+    """Mark a video pending and hand it to the worker."""
+    media.processing_status = "pending"
+    media.processing_error = None
+    media.processing_started_at = _now()
+    db.commit()
+
+    try:
+        from app.tasks import process_video_task
+
+        process_video_task.delay(media.id)
+    except Exception:
+        logger.exception("Could not queue video %s", media.id)
+        media.processing_status = "failed"
+        media.processing_error = NOT_STARTED
+        db.commit()
+
+    db.refresh(media)
+
+
+def fail_stuck(db: Session) -> int:
+    """Mark lost runs failed so people can retry them."""
+    candidates = db.scalars(
+        select(MediaFile).where(
+            MediaFile.kind == MediaKind.VIDEO,
+            MediaFile.processing_status.in_(ACTIVE),
+        )
+    ).all()
+    now = _now()
+    stuck = [media for media in candidates if is_stuck(media, now)]
+
+    for media in stuck:
+        media.processing_status = "failed"
+        media.processing_error = INTERRUPTED
+    if stuck:
+        db.commit()
+        logger.warning("Marked %s interrupted video run(s) as failed.", len(stuck))
+    return len(stuck)
+
+
 def process_video(media_id: int) -> None:
-    """Background job: extract frames and audio, then analyse them."""
+    """Worker job: extract frames and audio, then analyse them."""
     with SessionLocal() as db:
         media = db.get(MediaFile, media_id)
 
@@ -190,6 +271,7 @@ def process_video(media_id: int) -> None:
 
         media.processing_status = "processing"
         media.processing_error = None
+        media.processing_started_at = _now()
         db.commit()
 
         try:

@@ -134,6 +134,10 @@ class MediaFile(Base):
         server_default="none",
     )
     processing_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # When the current processing run was queued; finds runs that died.
+    processing_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     analysis: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(

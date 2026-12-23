@@ -22,5 +22,9 @@ celery.conf.update(
             "task": "app.tasks.send_daily_digest_if_due",
             "schedule": 300.0,
         },
+        "stuck-video-check": {
+            "task": "app.tasks.fail_stuck_videos",
+            "schedule": 300.0,
+        },
     },
 )

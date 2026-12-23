@@ -183,3 +183,15 @@ def outbox(monkeypatch):
     monkeypatch.setattr(mailer, "is_configured", lambda: True)
     monkeypatch.setattr(mailer, "send_email", send_email)
     return sent
+
+
+@pytest.fixture
+def bucket(monkeypatch):
+    """In-memory object storage."""
+    from app.services import storage
+
+    objects: dict[str, bytes] = {}
+    monkeypatch.setattr(storage, "upload", lambda object_key, data, content_type=None: objects.__setitem__(object_key, data))
+    monkeypatch.setattr(storage, "download", lambda object_key: objects[object_key])
+    monkeypatch.setattr(storage, "delete", lambda object_key: objects.pop(object_key, None))
+    return objects

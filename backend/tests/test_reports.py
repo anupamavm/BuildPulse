@@ -9,7 +9,6 @@ from app.models.project_stage import ProjectStage
 from app.models.report import DailyReport, ReportStatus
 from app.models.report_stage_assessment import ReportStageAssessment
 from app.models.user import ProjectMember, UserRole
-from app.services import storage
 
 CONTENT = {
     "summary": "Columns cast on grid A.",
@@ -21,16 +20,6 @@ CONTENT = {
     "safety_observations": [],
     "next_steps": ["Strip formwork"],
 }
-
-
-@pytest.fixture
-def bucket(monkeypatch):
-    """In-memory object storage."""
-    objects: dict[str, bytes] = {}
-    monkeypatch.setattr(storage, "upload", lambda object_key, data, content_type=None: objects.__setitem__(object_key, data))
-    monkeypatch.setattr(storage, "download", lambda object_key: objects[object_key])
-    monkeypatch.setattr(storage, "delete", lambda object_key: objects.pop(object_key, None))
-    return objects
 
 
 @pytest.fixture
