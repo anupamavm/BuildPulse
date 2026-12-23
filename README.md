@@ -65,7 +65,7 @@ To run it on a free Oracle Cloud server with a public HTTPS address
 - Timestamp-linked observations.
 - Video processing status and error handling.
 
-### Phase 3 — Construction intelligence (in progress)
+### Phase 3 — Construction intelligence
 
 Open a project and choose **Progress & trends** (`/projects/<id>/insights`).
 
@@ -75,7 +75,7 @@ Open a project and choose **Progress & trends** (`/projects/<id>/insights`).
 - [x] AI weekly progress summaries, stored per project and week.
 - [x] Track work activities against each stage's planned activities (confirmed through stage review, or matched from the reported work), and list reported work that matches no planned activity.
 - [x] Portfolio dashboard across all projects (`/portfolio`): health rating with reasons (schedule, overdue or stalled stages, reporting gaps, recurring delays), reports awaiting approval, and delay causes shared across projects.
-- [ ] Weekly summary email to clients.
+- [x] Weekly summary email to clients: managers review and edit the AI summary, preview the email (risks left out by default) and send it to the client's contact and other addresses; each recipient gets their own copy and replies go to the sender. Never sent automatically; managers get a reminder when last week's update hasn't gone out. Needs `SMTP_HOST` and `MAIL_FROM`.
 
 ## Notes
 

@@ -9,6 +9,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -41,6 +42,16 @@ class WeeklySummary(Base):
     report_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
     generated_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+
+    # Set when someone edits the AI text by hand.
+    edited_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+
+    # Latest sending to the client (sending again overwrites these).
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sent_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    sent_to: Mapped[list] = mapped_column(
+        JSON, nullable=False, default=list, server_default=text("'[]'")
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

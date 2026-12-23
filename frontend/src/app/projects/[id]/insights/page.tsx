@@ -6,7 +6,8 @@ import { useParams } from "next/navigation";
 
 import { apiJson } from "../../../components/api";
 import { RequirePermission, useAuth } from "../../../components/auth";
-import { btnPrimary, btnSecondary, cardClass, errorBox, formatDate } from "../../../components/ui";
+import { btnSecondary, cardClass, errorBox, formatDate } from "../../../components/ui";
+import WeeklySummarySection, { type WeeklySummary } from "./WeeklySummarySection";
 
 type WeekActivity = {
 	week_start: string;
@@ -101,21 +102,6 @@ type Insights = {
 		unmatched_work: WorkItem[];
 		unmatched_count: number;
 	};
-};
-
-type WeeklySummary = {
-	id: number;
-	week_start: string;
-	content: {
-		summary: string;
-		progress: string[];
-		issues: string[];
-		risks: string[];
-		next_week_focus: string[];
-	};
-	report_count: number;
-	generated_by: string | null;
-	updated_at: string;
 };
 
 type Project = { id: number; name: string; code: string };
@@ -221,20 +207,6 @@ function WeeklyBars({
 	);
 }
 
-function SummaryList({ title, items }: { title: string; items: string[] }) {
-	if (!items.length) return null;
-	return (
-		<div>
-			<h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">{title}</h4>
-			<ul className="mt-1.5 list-disc space-y-1 pl-5 text-sm text-slate-700">
-				{items.map((item, i) => (
-					<li key={i}>{item}</li>
-				))}
-			</ul>
-		</div>
-	);
-}
-
 export default function ProjectInsightsPage() {
 	const params = useParams<{ id: string }>();
 	const projectId = params.id;
@@ -248,10 +220,6 @@ export default function ProjectInsightsPage() {
 	const [error, setError] = useState("");
 	const [showTable, setShowTable] = useState(false);
 	const [openIssue, setOpenIssue] = useState<string | null>(null);
-
-	const [summaryWeek, setSummaryWeek] = useState("");
-	const [generating, setGenerating] = useState(false);
-	const [summaryError, setSummaryError] = useState("");
 
 	const load = useCallback(async () => {
 		setLoading(true);
@@ -282,39 +250,20 @@ export default function ProjectInsightsPage() {
 		[data],
 	);
 
-	useEffect(() => {
-		if (!summaryWeek && reportedWeeks.length) setSummaryWeek(reportedWeeks[0].week_start);
-	}, [reportedWeeks, summaryWeek]);
-
-	const selectedSummary = summaries.find((s) => s.week_start === summaryWeek) ?? null;
-
-	async function generateSummary() {
-		if (!summaryWeek) return;
-		setGenerating(true);
-		setSummaryError("");
-		try {
-			const saved = await apiJson<WeeklySummary>(`/api/v1/projects/${projectId}/weekly-summaries`, {
-				method: "POST",
-				body: JSON.stringify({ week_start: summaryWeek }),
-			});
-			setSummaries((current) =>
-				[saved, ...current.filter((s) => s.week_start !== saved.week_start)].sort((a, b) =>
-					b.week_start.localeCompare(a.week_start),
+	function summarySaved(saved: WeeklySummary) {
+		setSummaries((current) =>
+			[saved, ...current.filter((s) => s.week_start !== saved.week_start)].sort((a, b) =>
+				b.week_start.localeCompare(a.week_start),
+			),
+		);
+		setData((current) =>
+			current && {
+				...current,
+				weekly_activity: current.weekly_activity.map((w) =>
+					w.week_start === saved.week_start ? { ...w, has_summary: true } : w,
 				),
-			);
-			setData((current) =>
-				current && {
-					...current,
-					weekly_activity: current.weekly_activity.map((w) =>
-						w.week_start === saved.week_start ? { ...w, has_summary: true } : w,
-					),
-				},
-			);
-		} catch (err) {
-			setSummaryError(err instanceof Error ? err.message : "Could not write the summary.");
-		} finally {
-			setGenerating(false);
-		}
+			},
+		);
 	}
 
 	if (!can.readReports) {
@@ -726,63 +675,13 @@ export default function ProjectInsightsPage() {
 						)}
 					</section>
 
-					{/* Weekly summary */}
-					<section className={cardClass}>
-						<div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-							<div>
-								<h2 className="text-lg font-semibold text-slate-900">Weekly summary</h2>
-								<p className="text-sm text-slate-500">An AI-written summary of a week&apos;s daily reports, for the client or the team.</p>
-							</div>
-							{reportedWeeks.length > 0 && (
-								<div className="flex flex-wrap items-center gap-2">
-									<select
-										className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
-										value={summaryWeek}
-										onChange={(e) => {
-											setSummaryWeek(e.target.value);
-											setSummaryError("");
-										}}>
-										{reportedWeeks.map((w) => (
-											<option key={w.week_start} value={w.week_start}>
-												{weekLabel(w.week_start, w.week_end)} ({plural(w.report_days, "report")})
-												{w.has_summary ? " ✓" : ""}
-											</option>
-										))}
-									</select>
-									<button className={btnPrimary} disabled={generating || !summaryWeek} onClick={generateSummary}>
-										{generating ? "Writing…" : selectedSummary ? "Rewrite" : "Write summary"}
-									</button>
-								</div>
-							)}
-						</div>
-
-						{summaryError && <div className={`mt-4 ${errorBox}`}>{summaryError}</div>}
-
-						{reportedWeeks.length === 0 ? (
-							<p className="mt-4 rounded-lg bg-slate-50 px-4 py-3 text-sm text-slate-600">
-								No daily reports in this period, so there is nothing to summarise.
-							</p>
-						) : selectedSummary ? (
-							<article className="mt-5 space-y-4">
-								<p className="text-sm leading-relaxed text-slate-800">{selectedSummary.content.summary}</p>
-								<div className="grid gap-5 md:grid-cols-2">
-									<SummaryList title="Progress" items={selectedSummary.content.progress} />
-									<SummaryList title="Issues" items={selectedSummary.content.issues} />
-									<SummaryList title="Risks" items={selectedSummary.content.risks} />
-									<SummaryList title="Focus next week" items={selectedSummary.content.next_week_focus} />
-								</div>
-								<p className="text-xs text-slate-500">
-									Written from {plural(selectedSummary.report_count, "daily report")}
-									{selectedSummary.generated_by ? ` for ${selectedSummary.generated_by}` : ""} on{" "}
-									{formatDate(selectedSummary.updated_at)}. Rewrite it if reports for this week changed since.
-								</p>
-							</article>
-						) : (
-							<p className="mt-4 rounded-lg bg-slate-50 px-4 py-3 text-sm text-slate-600">
-								No summary for this week yet. Choose <strong>Write summary</strong> to create one.
-							</p>
-						)}
-					</section>
+					<WeeklySummarySection
+						projectId={projectId}
+						reportedWeeks={reportedWeeks}
+						summaries={summaries}
+						canSend={can.approveReports}
+						onSaved={summarySaved}
+					/>
 				</>
 			)}
 		</main>

@@ -7,14 +7,15 @@ Nothing is stored: each item disappears once the underlying work is done
 
 from datetime import date, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import settings
 from app.models.procurement import Material, MaterialOrder
 from app.models.project import Project, ProjectStatus
 from app.models.report import DailyReport, ReportStatus
-from app.models.user import ProjectMember, User, UserRole
+from app.models.user import Client, ProjectMember, User, UserRole
+from app.models.weekly_summary import WeeklySummary
 from app.services import procurement
 
 MANAGER_ROLES = {UserRole.SUPER_ADMIN, UserRole.ADMIN}
@@ -218,6 +219,59 @@ def collect(
                         project,
                     )
                 )
+
+    # --- Weekly client update (managers) --------------------------------------
+    # Last week had reports, the client has an email, and nothing was sent.
+    if role in MANAGER_ROLES and project_ids:
+        last_week = today - timedelta(days=today.weekday() + 7)
+        reported = dict(
+            db.execute(
+                select(DailyReport.project_id, func.count())
+                .where(
+                    DailyReport.project_id.in_(project_ids),
+                    DailyReport.report_date >= last_week,
+                    DailyReport.report_date < last_week + timedelta(days=7),
+                    DailyReport.content.is_not(None),
+                )
+                .group_by(DailyReport.project_id)
+            ).all()
+        )
+        sent = set(
+            db.scalars(
+                select(WeeklySummary.project_id).where(
+                    WeeklySummary.project_id.in_(project_ids),
+                    WeeklySummary.week_start == last_week,
+                    WeeklySummary.sent_at.is_not(None),
+                )
+            ).all()
+        )
+        clients = {
+            client.id: client
+            for client in db.scalars(
+                select(Client).where(
+                    Client.id.in_({p.client_id for p in projects if p.client_id}),
+                    Client.email.is_not(None),
+                )
+            ).all()
+        }
+        for project in projects:
+            client = clients.get(project.client_id)
+            if project.id in sent or project.id not in reported or not client:
+                continue
+            items.append(
+                _item(
+                    f"client-update-{project.id}-{last_week:%Y%m%d}",
+                    "info",
+                    "client_update",
+                    f"Send last week's update to {client.name}",
+                    f"Week of {last_week:%d %b}: {reported[project.id]} daily report"
+                    f"{'s' if reported[project.id] != 1 else ''}. Write or review the "
+                    "weekly summary, then send it to the client.",
+                    f"/projects/{project.id}/insights#weekly-summary",
+                    None,
+                    project,
+                )
+            )
 
     # --- Stage schedule (everyone, for the projects they can see) -------------
     for project in projects:
