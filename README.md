@@ -39,6 +39,13 @@ To also delete local database, Redis and object-storage data:
 docker compose down -v
 ```
 
+## Hosting
+
+To run it on a free Oracle Cloud server with a public HTTPS address
+(Terraform creates the server, Ansible deploys), see
+[deploy/oracle/README.md](deploy/oracle/README.md). The production stack is
+[docker-compose.prod.yml](docker-compose.prod.yml).
+
 ## Roadmap
 
 ### Phase 1 — Daily reporting

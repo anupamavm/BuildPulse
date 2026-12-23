@@ -6,3 +6,15 @@ __pycache__/
 node_modules/
 .next/
 .DS_Store
+
+# Terraform (deploy/oracle): state and tfvars hold account details.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.terraform.lock.hcl.bak
+
+# Deployment secrets and generated files (deploy/oracle).
+.env.prod
+deploy/oracle/ansible/inventory.ini

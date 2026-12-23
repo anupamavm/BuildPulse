@@ -1,0 +1,123 @@
+# Deploys to the Oracle Cloud server with the same Ansible playbook used
+# from WSL. Runs after CI passes on main, or by hand from the Actions tab.
+# Setup (secrets, Tailscale, deploy key): .github/DEPLOY.md
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to deploy (also how you roll back)
+        required: true
+        default: main
+      tunnel_profile:
+        description: Cloudflare tunnel to run
+        type: choice
+        options: [tunnel, quick-tunnel]
+        default: tunnel
+
+permissions:
+  contents: read
+
+# One deploy at a time; a newer one waits rather than cancelling a running one.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Automatic runs only when CI passed for a push (not for a pull request).
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    # Holds the secrets below; add required reviewers here to approve deploys.
+    environment: production
+    env:
+      ANSIBLE_FORCE_COLOR: "1"
+    steps:
+      - name: Check out the commit to deploy
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.event.workflow_run.head_sha }}
+
+      - name: Check the settings
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          ENV_PROD: ${{ secrets.ENV_PROD }}
+          TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          TS_OAUTH_SECRET: ${{ secrets.TS_OAUTH_SECRET }}
+        run: |
+          missing=""
+          for name in DEPLOY_SSH_KEY ENV_PROD TS_OAUTH_CLIENT_ID TS_OAUTH_SECRET; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing secrets in the 'production' environment:$missing (see .github/DEPLOY.md)"
+            exit 1
+          fi
+
+      - name: Join the tailnet
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Ansible
+        run: |
+          pip install "ansible-core>=2.17,<2.19"
+          ansible-galaxy collection install -r deploy/oracle/ansible/requirements.yml
+
+      - name: Prepare SSH, inventory and settings
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          ENV_PROD: ${{ secrets.ENV_PROD }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST || 'buildpulse' }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          # Pin the server's host key when it is provided; otherwise it is
+          # trusted on first contact (the tailnet already authenticates it).
+          if [ -n "$SSH_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          fi
+
+          cd deploy/oracle
+          printf '[buildpulse]\nbuildpulse ansible_host=%s ansible_user=ubuntu\n' "$DEPLOY_HOST" > ansible/inventory.ini
+          umask 077
+          printf '%s\n' "$ENV_PROD" > .env.prod
+
+      - name: Wait for the server on the tailnet
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST || 'buildpulse' }}
+        run: |
+          for i in $(seq 1 30); do
+            if sudo tailscale ping -c 1 "$DEPLOY_HOST" >/dev/null 2>&1; then exit 0; fi
+            sleep 2
+          done
+          echo "::error::Can't reach $DEPLOY_HOST over Tailscale. Check the server is online in the Tailscale admin console and the ACL lets tag:ci reach tag:buildpulse on port 22."
+          exit 1
+
+      - name: Deploy
+        working-directory: deploy/oracle/ansible
+        run: >-
+          bash deploy.sh --tags deploy
+          -e deploy_ref=$(git rev-parse HEAD)
+          -e tunnel_profile=${{ github.event_name == 'workflow_dispatch' && inputs.tunnel_profile || vars.TUNNEL_PROFILE || 'tunnel' }}
+
+      - name: Remove the settings and key from the runner
+        if: always()
+        run: rm -f deploy/oracle/.env.prod ~/.ssh/id_ed25519

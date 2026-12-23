@@ -1,0 +1,39 @@
+# Settings for site.yml. Override any of them per run, e.g.
+#   ./deploy.sh -e tunnel_profile=quick-tunnel
+
+# Where the app lives on the server.
+app_root: /opt/buildpulse
+backup_dir: /opt/backups
+# Docker Compose project name. Keep it fixed: the database, uploads and Redis
+# volumes are named after it.
+compose_project: buildpulse
+
+# The repo on this computer; its committed HEAD (or deploy_ref) is uploaded.
+repo_root: "{{ playbook_dir }}/../../.."
+deploy_ref: HEAD
+
+# Production settings, copied to the server as .env. Never committed.
+env_file: "{{ playbook_dir }}/../.env.prod"
+
+# "tunnel" (fixed address, needs CLOUDFLARE_TUNNEL_TOKEN in .env.prod),
+# "quick-tunnel" (random trycloudflare.com address) or "" (no tunnel).
+tunnel_profile: tunnel
+
+# Old releases kept for rolling back.
+keep_releases: 3
+# Nightly database backups kept for this many days.
+backup_keep_days: 7
+swap_size_mb: 4096
+
+# --- GitHub Actions deploys (see .github/DEPLOY.md) --------------------------
+# Public half of the key GitHub Actions signs in with (the private half is
+# the DEPLOY_SSH_KEY secret). Safe to commit. Empty = no CI access.
+ci_ssh_public_key: ""
+
+# Tailscale: the private network GitHub Actions uses to reach SSH.
+use_tailscale: true
+# Only needed the first time the server joins; read from the environment:
+#   TAILSCALE_AUTHKEY=tskey-auth-... ./deploy.sh --tags setup
+tailscale_authkey: "{{ lookup('ansible.builtin.env', 'TAILSCALE_AUTHKEY') }}"
+tailscale_hostname: buildpulse
+tailscale_tag: tag:buildpulse

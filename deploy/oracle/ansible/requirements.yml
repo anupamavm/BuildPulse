@@ -1,0 +1,6 @@
+# Collections the playbook needs beyond ansible-core. Ubuntu's "ansible"
+# package already includes them; with ansible-core alone run:
+#   ansible-galaxy collection install -r requirements.yml
+collections:
+  - name: ansible.posix
+    version: ">=1.5.0"

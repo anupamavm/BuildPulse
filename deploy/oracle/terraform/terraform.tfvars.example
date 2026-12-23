@@ -1,0 +1,17 @@
+# Copy to terraform.tfvars and fill in. terraform.tfvars is gitignored.
+
+region       = "ap-mumbai-1"                   # your HOME region
+tenancy_ocid = "ocid1.tenancy.oc1..aaaa..."    # from ~/.oci/config
+
+# Only your own IP may SSH in. Find it with: curl -4 ifconfig.me
+ssh_allowed_cidr = "203.0.113.7/32"
+
+ssh_public_key_path = "~/.ssh/id_ed25519.pub"
+
+# Optional
+# oci_profile               = "DEFAULT"
+# compartment_ocid          = ""
+# ocpus                     = 2
+# memory_in_gbs             = 12
+# boot_volume_size_in_gbs   = 100
+# availability_domain_index = 0

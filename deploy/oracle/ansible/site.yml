@@ -1,0 +1,286 @@
+# Sets up the server and deploys BuildPulse. Safe to run again: each run
+# uploads the current commit as a new release and restarts what changed.
+#
+#   ./deploy.sh                 # everything
+#   ./deploy.sh --tags setup    # only prepare the server
+#   ./deploy.sh --tags deploy   # only ship a new release
+#
+# See ../README.md.
+
+- name: Prepare the server
+  hosts: buildpulse
+  become: true
+  tags: [setup]
+  tasks:
+    - name: Update packages
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: safe
+        cache_valid_time: 3600
+
+    - name: Install Docker and Compose
+      ansible.builtin.apt:
+        name:
+          - docker.io
+          - docker-compose-v2
+          - unattended-upgrades
+        state: present
+
+    - name: Start Docker on boot
+      ansible.builtin.systemd_service:
+        name: docker
+        enabled: true
+        state: started
+
+    - name: Let the ubuntu user run docker
+      ansible.builtin.user:
+        name: "{{ ansible_user }}"
+        groups: docker
+        append: true
+
+    - name: Sign in again so the docker group applies
+      ansible.builtin.meta: reset_connection
+
+    # --- GitHub Actions deploy access (see ../../../.github/DEPLOY.md) -------
+    - name: Allow the GitHub Actions deploy key
+      when: ci_ssh_public_key | length > 0
+      ansible.posix.authorized_key:
+        user: "{{ ansible_user }}"
+        key: "{{ ci_ssh_public_key }}"
+        comment: buildpulse-github-actions
+
+    # Tailscale gives GitHub Actions (and you) a private route to SSH, so
+    # port 22 never has to be open to the whole internet.
+    - name: Set up Tailscale
+      when: use_tailscale
+      tags: [tailscale]
+      block:
+        - name: Add the Tailscale package signing key
+          ansible.builtin.get_url:
+            url: https://pkgs.tailscale.com/stable/ubuntu/{{ ansible_distribution_release }}.noarmor.gpg
+            dest: /usr/share/keyrings/tailscale-archive-keyring.gpg
+            mode: "0644"
+
+        - name: Add the Tailscale package source
+          ansible.builtin.apt_repository:
+            repo: >-
+              deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg]
+              https://pkgs.tailscale.com/stable/ubuntu {{ ansible_distribution_release }} main
+            filename: tailscale
+            state: present
+
+        - name: Install Tailscale
+          ansible.builtin.apt:
+            name: tailscale
+            state: present
+
+        - name: Start Tailscale on boot
+          ansible.builtin.systemd_service:
+            name: tailscaled
+            enabled: true
+            state: started
+
+        - name: Check whether the server is on the tailnet
+          ansible.builtin.command: tailscale status --json
+          register: tailscale_status
+          changed_when: false
+          failed_when: false
+
+        - name: Join the tailnet
+          when: >-
+            (tailscale_status.stdout | default('{}', true) | from_json).BackendState | default('') != 'Running'
+          block:
+            - name: Check for an auth key
+              ansible.builtin.assert:
+                that: tailscale_authkey | length > 0
+                fail_msg: >-
+                  The server is not on your tailnet yet. Create an auth key tagged
+                  {{ tailscale_tag }} in the Tailscale admin console and run
+                  TAILSCALE_AUTHKEY=tskey-... ./deploy.sh --tags setup
+                quiet: true
+
+            - name: Sign in to Tailscale
+              ansible.builtin.command: >-
+                tailscale up --auth-key={{ tailscale_authkey }}
+                --hostname={{ tailscale_hostname }} --advertise-tags={{ tailscale_tag }}
+              changed_when: true
+              no_log: true
+
+    # --- Swap: headroom for building the images on the server ---------------
+    - name: Check for a swap file
+      ansible.builtin.stat:
+        path: /swapfile
+      register: swapfile
+
+    - name: Create the swap file
+      when: not swapfile.stat.exists
+      block:
+        - name: Allocate it
+          ansible.builtin.command: fallocate -l {{ swap_size_mb }}M /swapfile
+          changed_when: true
+        - name: Restrict it
+          ansible.builtin.file:
+            path: /swapfile
+            mode: "0600"
+        - name: Format it
+          ansible.builtin.command: mkswap /swapfile
+          changed_when: true
+        - name: Turn it on
+          ansible.builtin.command: swapon /swapfile
+          changed_when: true
+
+    - name: Turn swap on at boot
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        line: /swapfile none swap sw 0 0
+
+    # --- Folders and backups ----------------------------------------------
+    - name: Create the app folders
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ ansible_user }}"
+        group: "{{ ansible_user }}"
+        mode: "0750"
+      loop:
+        - "{{ app_root }}"
+        - "{{ app_root }}/releases"
+        - "{{ app_root }}/shared"
+        - "{{ backup_dir }}"
+
+    - name: Back up the database every night at 03:00 UTC
+      ansible.builtin.cron:
+        name: buildpulse database backup
+        cron_file: buildpulse-backup
+        user: "{{ ansible_user }}"
+        minute: "0"
+        hour: "3"
+        job: >-
+          cd {{ app_root }}/current &&
+          docker compose -p {{ compose_project }} -f docker-compose.prod.yml exec -T db
+          pg_dump -U reporter construction_reporter | gzip > {{ backup_dir }}/db-$(date +\%F).sql.gz &&
+          find {{ backup_dir }} -name 'db-*.sql.gz' -mtime +{{ backup_keep_days }} -delete
+
+- name: Deploy the app
+  hosts: buildpulse
+  tags: [deploy]
+  vars:
+    compose: >-
+      docker compose -p {{ compose_project }} -f docker-compose.prod.yml
+      {{ ('--profile ' ~ tunnel_profile) if tunnel_profile else '' }}
+  tasks:
+    # --- Checks on this computer ------------------------------------------
+    - name: Check the production settings file
+      delegate_to: localhost
+      vars:
+        env_text: "{{ lookup('ansible.builtin.file', env_file) }}"
+        required: >-
+          {{ ['POSTGRES_PASSWORD', 'MINIO_ROOT_PASSWORD', 'JWT_SECRET',
+              'SUPERADMIN_EMAIL', 'SUPERADMIN_PASSWORD', 'APP_BASE_URL']
+             + (['CLOUDFLARE_TUNNEL_TOKEN'] if tunnel_profile == 'tunnel' else []) }}
+        missing: >-
+          {{ required | reject('in', env_text | regex_findall('(?m)^\s*([A-Z0-9_]+)\s*=\s*\S')) | list }}
+      ansible.builtin.assert:
+        that: missing | length == 0
+        fail_msg: "Set these in {{ env_file }}: {{ missing | join(', ') }}"
+        quiet: true
+
+    - name: Find the commit to deploy
+      delegate_to: localhost
+      ansible.builtin.command: git -c safe.directory=* -C {{ repo_root }} rev-parse --short=10 {{ deploy_ref }}  # noqa: command-instead-of-module
+      register: commit
+      changed_when: false
+
+    - name: Pack the commit  # noqa: command-instead-of-module (the git module can't archive)
+      delegate_to: localhost
+      ansible.builtin.command: >-
+        git -c safe.directory=* -C {{ repo_root }} archive --format=tar.gz
+        -o /tmp/buildpulse-{{ commit.stdout }}.tar.gz {{ commit.stdout }}
+      args:
+        creates: /tmp/buildpulse-{{ commit.stdout }}.tar.gz
+
+    # --- Upload --------------------------------------------------------------
+    - name: Set release paths
+      ansible.builtin.set_fact:
+        release_dir: "{{ app_root }}/releases/{{ commit.stdout }}"
+
+    - name: Create the release folder
+      ansible.builtin.file:
+        path: "{{ release_dir }}"
+        state: directory
+        mode: "0750"
+
+    - name: Unpack the release
+      ansible.builtin.unarchive:
+        src: /tmp/buildpulse-{{ commit.stdout }}.tar.gz
+        dest: "{{ release_dir }}"
+        creates: "{{ release_dir }}/docker-compose.prod.yml"
+
+    - name: Upload the production settings
+      ansible.builtin.copy:
+        src: "{{ env_file }}"
+        dest: "{{ app_root }}/shared/.env"
+        mode: "0600"
+      no_log: true
+
+    - name: Use the shared settings in the release
+      ansible.builtin.file:
+        src: "{{ app_root }}/shared/.env"
+        dest: "{{ release_dir }}/.env"
+        state: link
+
+    # --- Start -------------------------------------------------------------
+    - name: Build and start the containers (the first build takes a while)
+      ansible.builtin.command:
+        cmd: "{{ compose }} up -d --build --remove-orphans"
+        chdir: "{{ release_dir }}"
+      register: compose_up
+      changed_when: true
+
+    - name: Wait for the web app
+      ansible.builtin.uri:
+        url: http://127.0.0.1:3200/
+        status_code: 200
+      register: web
+      until: web.status == 200
+      retries: 30
+      delay: 5
+
+    - name: Mark this release as current
+      ansible.builtin.file:
+        src: "{{ release_dir }}"
+        dest: "{{ app_root }}/current"
+        state: link
+
+    - name: Remove old releases
+      ansible.builtin.shell: >-
+        set -o pipefail &&
+        ls -1dt {{ app_root }}/releases/*/ | tail -n +{{ keep_releases + 1 }} | xargs -r rm -rf
+      args:
+        executable: /bin/bash
+      changed_when: false
+
+    - name: Remove unused images
+      ansible.builtin.command: docker image prune -f
+      changed_when: false
+
+    - name: Find the quick tunnel address
+      when: tunnel_profile == 'quick-tunnel'
+      ansible.builtin.shell: >-
+        set -o pipefail &&
+        {{ compose }} logs quick-tunnel 2>&1 | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1
+      args:
+        chdir: "{{ release_dir }}"
+        executable: /bin/bash
+      register: quick_url
+      until: quick_url.stdout != ''
+      retries: 12
+      delay: 5
+      changed_when: false
+
+    - name: Done
+      ansible.builtin.debug:
+        msg: >-
+          Release {{ commit.stdout }} is running.
+          {{ ('Public address: ' ~ quick_url.stdout) if tunnel_profile == 'quick-tunnel'
+             else 'Open the address your Cloudflare tunnel points at.' }}
