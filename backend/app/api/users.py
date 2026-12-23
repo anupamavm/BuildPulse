@@ -170,7 +170,9 @@ def reset_password(
     db: Session = Depends(get_db),
 ):
     user = db.get(User, user_id)
-    if not user or user.id == actor.id:
+    # Hide the super admin from admins, as the list and update do.
+    hidden = user and user.role == UserRole.SUPER_ADMIN and actor.role != UserRole.SUPER_ADMIN
+    if not user or user.id == actor.id or hidden:
         raise HTTPException(404, "User not found.")
 
     _ensure_can_manage(actor, user.role)
