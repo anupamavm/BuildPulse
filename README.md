@@ -7,22 +7,25 @@
 | Next.js frontend | http://localhost:3200                                                               |
 | FastAPI          | http://localhost:8000                                                               |
 | FastAPI Swagger  | http://localhost:8000/docs                                                          |
-| PostgreSQL       | Dynamically assigned host port (`docker compose port db 5432`; container port 5432) |
+| PostgreSQL       | localhost:5432 (change with `POSTGRES_HOST_PORT` in `.env`)                         |
 | Redis            | localhost:6379                                                                      |
-| MinIO API        | http://localhost:9000                                                               |
-| MinIO Console    | http://localhost:9001                                                               |
+| MinIO API        | http://localhost:9000 (`MINIO_API_HOST_PORT`)                                       |
+| MinIO Console    | http://localhost:9001 (`MINIO_CONSOLE_HOST_PORT`)                                   |
 | Mailpit (dev email inbox) | http://localhost:8025                                                      |
 
 ## Start
 
 1. Copy `.env.example` to `.env`.
-2. Run:
+2. If another project already uses port 5432, 9000 or 9001 on your PC, set
+   `POSTGRES_HOST_PORT`, `MINIO_API_HOST_PORT` or `MINIO_CONSOLE_HOST_PORT` in
+   `.env` to free ports. The services reach each other inside Docker either way.
+3. Run:
 
 ```bash
 docker compose up --build
 ```
 
-3. Open http://localhost:3200 and sign in as the super admin from `SUPERADMIN_EMAIL` / `SUPERADMIN_PASSWORD` in `.env`.
+4. Open http://localhost:3200 and sign in as the super admin from `SUPERADMIN_EMAIL` / `SUPERADMIN_PASSWORD` in `.env`.
 
 The database schema is managed with Alembic and upgraded automatically when the
 API starts. To change the schema, see [backend/MIGRATIONS.md](backend/MIGRATIONS.md).

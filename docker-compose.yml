@@ -111,7 +111,7 @@ services:
       POSTGRES_USER: reporter
       POSTGRES_PASSWORD: reporter_dev_password
     ports:
-      - "5432:5432" # host:container
+      - "${POSTGRES_HOST_PORT:-5432}:5432" # host:container
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -146,8 +146,8 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin123}
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "${MINIO_API_HOST_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_HOST_PORT:-9001}:9001"
     volumes:
       - minio_data:/data
 
