@@ -14,3 +14,4 @@ from app.models.procurement import (  # noqa: F401
     Vendor,
 )
 from app.models.digest import AppSetting, DigestRecipient, DigestRun  # noqa: F401
+from app.models.weekly_summary import WeeklySummary  # noqa: F401

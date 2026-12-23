@@ -65,13 +65,17 @@ To run it on a free Oracle Cloud server with a public HTTPS address
 - Timestamp-linked observations.
 - Video processing status and error handling.
 
-### Phase 3 — Construction intelligence
+### Phase 3 — Construction intelligence (in progress)
 
-- Compare progress across days.
-- Identify recurring delays.
-- Track work activities.
-- Generate weekly progress summaries.
-- Project manager dashboard.
+Open a project and choose **Progress & trends** (`/projects/<id>/insights`).
+
+- [x] Compare progress across days and weeks (days reported, work items, issues, confirmed stage updates per week).
+- [x] Identify recurring delays (issues grouped by cause; flagged when seen on more than one day, and when still happening this week).
+- [x] Stage schedule health (overdue, late start, no recent confirmed work) and progress against time used.
+- [x] AI weekly progress summaries, stored per project and week.
+- [ ] Track work activities against each stage's planned activities.
+- [ ] Portfolio dashboard across all projects for project managers.
+- [ ] Weekly summary email to clients.
 
 ## Notes
 
@@ -81,6 +85,6 @@ To run it on a free Oracle Cloud server with a public HTTPS address
 - FFmpeg is installed in the backend image for upcoming video/audio processing.
 - The Celery worker runs background jobs; the `beat` service schedules the daily summary email (checked every 5 minutes; time, time zone and recipients are set on the **Daily email** page). Run only one `beat`.
 - Daily reporting (Phase 1): open a project's "Daily reports" page, add notes, upload photos/video/audio, generate the AI report, edit it, approve it, then download the PDF. Approved reports are locked.
-- AI generation and audio transcription use Groq and need `GROQ_API_KEY` in `.env` (optional `AI_MODEL`, default `qwen/qwen3.8-27b`, a vision-capable model; `AI_TRANSCRIBE_MODEL`, default `whisper-large-v3`). Restart the `api` container after changing it. Only photos (the first 12, each under 3 MB; analysed 3 at a time) and voice notes feed the report in Phase 1; videos are stored for Phase 2.
+- AI generation calls Gemini first (`GEMINI_API_KEY`, `AI_MODEL`, default `gemini-2.5-flash`) and falls back to Groq (`GROQ_API_KEY`), which also transcribes audio. Set both in `.env` and restart the `api` container after changing them. Only photos (the first 12, each under 3 MB; analysed 3 at a time) and voice notes feed the report in Phase 1; videos are stored for Phase 2.
 - Uploads are limited to 100 MB per file (`MAX_UPLOAD_MB`).
 - After adding new frontend routes, run `docker compose restart frontend` if Next.js returns 404 for them.
