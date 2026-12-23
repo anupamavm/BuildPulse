@@ -57,6 +57,7 @@ type StageAssessment = {
 	progress_observations: string[];
 	evidence_media_ids: number[];
 	criteria_met?: string[];
+	activities_seen?: string[];
 	suggested_status?: string | null;
 	status: "pending" | "confirmed" | "corrected" | "rejected";
 	review_notes: string | null;
@@ -682,6 +683,22 @@ export default function ReportPage() {
 								{assessment.suggested_status === "completed"
 									? " and marks the stage completed."
 									: " and marks the stage in progress."}
+							</p>
+						)}
+					</div>
+				)}
+
+				{(assessment.activities_seen?.length ?? 0) > 0 && (
+					<div className="rounded-lg bg-slate-50 p-3 text-sm text-slate-800">
+						<p className="font-semibold">Planned activities worked on</p>
+						<ul className="mt-1 space-y-0.5">
+							{assessment.activities_seen!.map((activity) => (
+								<li key={activity}>• {activity}</li>
+							))}
+						</ul>
+						{pending && canReview && (
+							<p className="mt-2 text-xs text-slate-600">
+								Confirming records these in the project&apos;s activity tracking.
 							</p>
 						)}
 					</div>

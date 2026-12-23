@@ -73,7 +73,7 @@ Open a project and choose **Progress & trends** (`/projects/<id>/insights`).
 - [x] Identify recurring delays (issues grouped by cause; flagged when seen on more than one day, and when still happening this week).
 - [x] Stage schedule health (overdue, late start, no recent confirmed work) and progress against time used.
 - [x] AI weekly progress summaries, stored per project and week.
-- [ ] Track work activities against each stage's planned activities.
+- [x] Track work activities against each stage's planned activities (confirmed through stage review, or matched from the reported work), and list reported work that matches no planned activity.
 - [ ] Portfolio dashboard across all projects for project managers.
 - [ ] Weekly summary email to clients.
 

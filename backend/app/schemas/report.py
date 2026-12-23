@@ -71,6 +71,7 @@ class StageAssessmentRead(BaseModel):
     progress_observations: list[str] = Field(default_factory=list)
     evidence_media_ids: list[int] = Field(default_factory=list)
     criteria_met: list[str] = Field(default_factory=list)
+    activities_seen: list[str] = Field(default_factory=list)
     suggested_status: str | None = None
 
     status: str

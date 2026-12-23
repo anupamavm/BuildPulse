@@ -587,6 +587,7 @@ def generate_report(
                 ],
                 evidence_media_ids=prediction["evidence_media_ids"],
                 criteria_met=prediction.get("criteria_met", []),
+                activities_seen=prediction.get("activities_seen", []),
                 suggested_status=prediction.get("suggested_status"),
                 status="pending",
             )

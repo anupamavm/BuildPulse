@@ -11,6 +11,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -79,6 +80,15 @@ class ReportStageAssessment(Base):
         JSON,
         nullable=False,
         default=list,
+    )
+
+    # Planned activities of the predicted stage that the evidence shows
+    # were worked on (copied from the stage). Counted once confirmed.
+    activities_seen: Mapped[list] = mapped_column(
+        JSON,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'"),
     )
 
     # "in_progress" or "completed", as suggested by the AI.

@@ -51,6 +51,29 @@ type StageHealth = {
 	last_evidence: string | null;
 };
 
+type WorkItem = { report_id: number; report_date: string; text: string };
+
+type ActivityState = "active" | "earlier" | "not_seen";
+
+type StageActivities = {
+	id: number;
+	name: string;
+	sequence: number;
+	status: string;
+	activities_total: number;
+	activities_seen: number;
+	activities: {
+		activity: string;
+		state: ActivityState;
+		confirmed_days: number;
+		mentioned_days: number;
+		days: number;
+		first_seen: string | null;
+		last_seen: string | null;
+		examples: WorkItem[];
+	}[];
+};
+
 type Insights = {
 	project_id: number;
 	today: string;
@@ -71,6 +94,13 @@ type Insights = {
 	weekly_activity: WeekActivity[];
 	issues: IssueGroup[];
 	stages: StageHealth[];
+	activities: {
+		stages: StageActivities[];
+		work_items: number;
+		matched_work_items: number;
+		unmatched_work: WorkItem[];
+		unmatched_count: number;
+	};
 };
 
 type WeeklySummary = {
@@ -101,6 +131,12 @@ const HEALTH: Record<Health, { label: string; className: string }> = {
 	stalled: { label: "No recent work", className: "bg-amber-50 text-amber-800 ring-amber-200" },
 	late_start: { label: "Late start", className: "bg-amber-50 text-amber-800 ring-amber-200" },
 	overdue: { label: "Overdue", className: "bg-red-50 text-red-800 ring-red-200" },
+};
+
+const ACTIVITY_STATE: Record<ActivityState, { label: string; className: string }> = {
+	active: { label: "This week", className: "bg-blue-50 text-blue-800 ring-blue-200" },
+	earlier: { label: "Seen earlier", className: "bg-slate-50 text-slate-700 ring-slate-200" },
+	not_seen: { label: "Not seen", className: "bg-white text-slate-500 ring-slate-200" },
 };
 
 function shortDate(value: string) {
@@ -577,6 +613,116 @@ export default function ProjectInsightsPage() {
 									</tbody>
 								</table>
 							</div>
+						)}
+					</section>
+
+					{/* Activity tracking */}
+					<section className={cardClass}>
+						<h2 className="text-lg font-semibold text-slate-900">Planned activities</h2>
+						<p className="text-sm text-slate-500">
+							Each stage&apos;s planned activities against the work reported in this period.{" "}
+							<strong className="font-semibold text-slate-700">Confirmed</strong> days come from stage suggestions a
+							reviewer confirmed; <strong className="font-semibold text-slate-700">mentioned</strong> days are work items
+							whose wording matches the activity.
+						</p>
+						{data.activities.stages.every((st) => st.activities_total === 0) ? (
+							<p className="mt-4 rounded-lg bg-slate-50 px-4 py-3 text-sm text-slate-600">
+								No stage has planned activities. Add them to the stages on the project page.
+							</p>
+						) : (
+							<div className="mt-4 space-y-2">
+								{data.activities.stages
+									.filter((st) => st.activities_total > 0)
+									.map((st) => {
+										const coverage = Math.round((100 * st.activities_seen) / st.activities_total);
+										return (
+											<details
+												key={st.id}
+												open={st.status === "in_progress"}
+												className="group rounded-xl border border-slate-200 open:bg-slate-50/40">
+												<summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 px-4 py-3">
+													<span className="font-medium text-slate-900">
+														{st.sequence}. {st.name}
+														{st.status === "completed" && (
+															<span className="ml-2 text-xs font-semibold text-emerald-700">Stage completed</span>
+														)}
+													</span>
+													<span className="flex items-center gap-2 text-sm text-slate-600">
+														<span className="h-2 w-20 overflow-hidden rounded-full bg-slate-100">
+															<span className="block h-full rounded-full bg-blue-600" style={{ width: `${coverage}%` }} />
+														</span>
+														<span className="tabular-nums">
+															{st.activities_seen} of {st.activities_total} seen
+														</span>
+														<span className="text-slate-400 group-open:rotate-180">▼</span>
+													</span>
+												</summary>
+												<ul className="divide-y divide-slate-100 border-t border-slate-200 px-4">
+													{st.activities.map((a) => {
+														const state = ACTIVITY_STATE[a.state];
+														return (
+															<li key={a.activity} className="py-2.5 text-sm">
+																<div className="flex flex-wrap items-center justify-between gap-2">
+																	<span className="text-slate-800">{a.activity}</span>
+																	<span className="flex flex-wrap items-center gap-2">
+																		{a.days > 0 && (
+																			<span className="text-xs text-slate-500">
+																				{a.confirmed_days > 0 && `${a.confirmed_days} confirmed · `}
+																				{plural(a.mentioned_days, "day")} mentioned · last {shortDate(a.last_seen!)}
+																			</span>
+																		)}
+																		<span className={`rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ${state.className}`}>
+																			{state.label}
+																		</span>
+																	</span>
+																</div>
+																{a.examples.length > 0 && (
+																	<ul className="mt-1 space-y-0.5 pl-3 text-xs text-slate-500">
+																		{a.examples.map((ex, i) => (
+																			<li key={i}>
+																				<Link href={`/reports/${ex.report_id}`} className="font-semibold text-blue-700 hover:text-blue-900">
+																					{shortDate(ex.report_date)}
+																				</Link>{" "}
+																				{ex.text}
+																			</li>
+																		))}
+																	</ul>
+																)}
+															</li>
+														);
+													})}
+												</ul>
+											</details>
+										);
+									})}
+							</div>
+						)}
+
+						{data.activities.unmatched_count > 0 && (
+							<details className="mt-4 rounded-xl border border-amber-200 bg-amber-50/40">
+								<summary className="cursor-pointer list-none px-4 py-3 text-sm">
+									<span className="font-semibold text-slate-900">Work not matched to a planned activity</span>{" "}
+									<span className="text-slate-600">
+										· {data.activities.unmatched_count} of {plural(data.activities.work_items, "work item")}. Could be
+										extra work, a variation, or an activity missing from the plan.
+									</span>
+								</summary>
+								<ul className="space-y-1 border-t border-amber-200 px-4 py-3 text-sm">
+									{data.activities.unmatched_work.map((ex, i) => (
+										<li key={i}>
+											<Link href={`/reports/${ex.report_id}`} className="font-semibold text-blue-700 hover:text-blue-900">
+												{shortDate(ex.report_date)}
+											</Link>
+											<span className="text-slate-700"> — {ex.text}</span>
+										</li>
+									))}
+									{data.activities.unmatched_count > data.activities.unmatched_work.length && (
+										<li className="text-xs text-slate-500">
+											Showing the latest {data.activities.unmatched_work.length}.
+										</li>
+									)}
+								</ul>
+							</details>
 						)}
 					</section>
 

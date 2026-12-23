@@ -294,6 +294,150 @@ def _stage_health(
     return result
 
 
+# --- Activity tracking ------------------------------------------------------
+
+# Words that say nothing about which activity was done.
+_STOPWORDS = frozenset(
+    """a an and are as at be by for from if in into is it of on or per the to
+    up was were with where needed required any all each other its out off
+    then than this that these those has have had been being do done did
+    some more most new over under via our their there today yesterday
+    continued continue ongoing started start completed complete finished
+    finish carried carry work works working""".split()
+)
+_WORD = re.compile(r"[a-z]+")
+
+
+def _stems(text: str) -> set[str]:
+    """Rough stems: lower-case words cut to 5 letters ("excavated" and
+    "excavation" both become "excav"), without filler words."""
+    return {
+        word[:5]
+        for word in _WORD.findall(text.lower())
+        if len(word) > 2 and word not in _STOPWORDS
+    }
+
+
+def _matches(activity_stems: set[str], item_stems: set[str]) -> int:
+    """Shared stems when a work item looks like the activity, else 0.
+
+    Needs two shared stems (one for one-word activities), so a single
+    common word such as "install" doesn't link unrelated work.
+    """
+    shared = len(activity_stems & item_stems)
+    return shared if activity_stems and shared >= min(2, len(activity_stems)) else 0
+
+
+def _activity_tracking(
+    stages: list[ProjectStage],
+    reports: list[DailyReport],
+    today: date,
+) -> dict:
+    plan = [
+        (stage, activity, _stems(activity))
+        for stage in sorted(stages, key=lambda s: s.sequence)
+        for activity in stage.activities or []
+    ]
+
+    confirmed_days: dict[tuple[int, str], set[date]] = defaultdict(set)
+    mentioned_days: dict[tuple[int, str], set[date]] = defaultdict(set)
+    examples: dict[tuple[int, str], list[dict]] = defaultdict(list)
+    unmatched: list[dict] = []
+    matched_items = 0
+
+    for report in reports:
+        confirmed = _confirmed_assessments(report)
+        confirmed_stage_ids = {a.confirmed_stage_id for a in confirmed}
+
+        # Reviewed AI tags: only when the PM confirmed the predicted stage,
+        # because the activities belong to that stage.
+        for assessment in confirmed:
+            if assessment.status == "confirmed":
+                for activity in assessment.activities_seen or []:
+                    confirmed_days[(assessment.confirmed_stage_id, activity)].add(report.report_date)
+
+        for item in _content_list(report, "work_completed"):
+            item_stems = _stems(item)
+            hits = [
+                (stage, activity, score)
+                for stage, activity, stems in plan
+                if (score := _matches(stems, item_stems))
+            ]
+            if not hits:
+                unmatched.append(
+                    {"report_id": report.id, "report_date": report.report_date, "text": item}
+                )
+                continue
+
+            matched_items += 1
+            # The same words can fit activities of several stages (e.g.
+            # concreting). Prefer stages confirmed for this report, then
+            # stages in progress, then the closest match.
+            for preferred in (
+                [h for h in hits if h[0].id in confirmed_stage_ids],
+                [h for h in hits if h[0].status == "in_progress"],
+                hits,
+            ):
+                if preferred:
+                    hits = preferred
+                    break
+            best = max(score for _, _, score in hits)
+            for stage, activity, score in hits:
+                if score == best:
+                    key = (stage.id, activity)
+                    mentioned_days[key].add(report.report_date)
+                    examples[key].append(
+                        {"report_id": report.id, "report_date": report.report_date, "text": item}
+                    )
+
+    result_stages = []
+    for stage in sorted(stages, key=lambda s: s.sequence):
+        activities = []
+        for activity in stage.activities or []:
+            key = (stage.id, activity)
+            days = sorted(confirmed_days[key] | mentioned_days[key])
+            if not days:
+                state = "not_seen"
+            elif (today - days[-1]).days <= 7:
+                state = "active"
+            else:
+                state = "earlier"
+            activities.append(
+                {
+                    "activity": activity,
+                    "state": state,
+                    "confirmed_days": len(confirmed_days[key]),
+                    "mentioned_days": len(mentioned_days[key]),
+                    "days": len(days),
+                    "first_seen": days[0] if days else None,
+                    "last_seen": days[-1] if days else None,
+                    "examples": sorted(
+                        examples[key], key=lambda e: e["report_date"], reverse=True
+                    )[:3],
+                }
+            )
+        result_stages.append(
+            {
+                "id": stage.id,
+                "name": stage.name,
+                "sequence": stage.sequence,
+                "status": stage.status,
+                "activities_total": len(activities),
+                "activities_seen": sum(1 for a in activities if a["state"] != "not_seen"),
+                "activities": activities,
+            }
+        )
+
+    unmatched.sort(key=lambda e: e["report_date"], reverse=True)
+    return {
+        "stages": result_stages,
+        "work_items": matched_items + len(unmatched),
+        "matched_work_items": matched_items,
+        "unmatched_work": unmatched[:20],
+        "unmatched_count": len(unmatched),
+    }
+
+
 def _time_elapsed_percent(project: Project, today: date) -> int | None:
     end = project.expected_completion_date
     if not end or end <= project.start_date:
@@ -336,6 +480,7 @@ def project_insights(
     activity = _weekly_activity(reports, week_starts, summarised)
     issues = _recurring_issues(reports, today)
     stages = _stage_health(list(project.stages), reports, today)
+    activities = _activity_tracking(list(project.stages), reports, today)
 
     return {
         "project_id": project.id,
@@ -357,6 +502,7 @@ def project_insights(
         "weekly_activity": activity,
         "issues": issues,
         "stages": stages,
+        "activities": activities,
     }
 
 
@@ -414,9 +560,12 @@ def _report_block(report: DailyReport, stage_names: dict[int, str]) -> str:
 
     for assessment in _confirmed_assessments(report):
         name = stage_names.get(assessment.confirmed_stage_id, "unknown stage")
-        met = assessment.criteria_met if assessment.status == "confirmed" else []
+        confirmed = assessment.status == "confirmed"
+        met = assessment.criteria_met if confirmed else []
+        activities = assessment.activities_seen if confirmed else []
         lines.append(
             f"Confirmed stage work: {name}"
+            + (f" (activities: {'; '.join(activities)})" if activities else "")
             + (f" (criteria met: {'; '.join(met)})" if met else "")
         )
 

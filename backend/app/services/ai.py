@@ -91,6 +91,9 @@ IMPORTANT RULES:
     "in_progress".
 20. Use each stage's activities to recognise which stage the visible work
     belongs to.
+21. In activities_seen, list the stage's activities (copied exactly as
+    written) that today's evidence shows were worked on. Leave out
+    activities the evidence does not clearly show.
 
 Return valid JSON with this exact structure:
 
@@ -108,6 +111,9 @@ Return valid JSON with this exact structure:
       "evidence_media_ids": [10, 11],
       "criteria_met": [
         "Completion criterion copied exactly from the stage"
+      ],
+      "activities_seen": [
+        "Activity copied exactly from the stage"
       ],
       "suggested_status": "in_progress"
     }
@@ -697,6 +703,25 @@ def _normalise_criteria(
     return met, "completed" if all_met else "in_progress"
 
 
+def _normalise_activities(raw_activities, stage: dict | None) -> list[str]:
+    """Keep only the stage's real activities, spelled as in the plan."""
+    if not stage or not isinstance(raw_activities, list):
+        return []
+
+    by_key = {
+        activity.strip().lower(): activity
+        for activity in stage.get("activities") or []
+    }
+    seen: list[str] = []
+
+    for value in raw_activities:
+        activity = by_key.get(str(value).strip().lower())
+        if activity and activity not in seen:
+            seen.append(activity)
+
+    return seen
+
+
 def _normalise_assessments(
     raw_assessments: list,
     valid_stage_ids: set[int],
@@ -780,6 +805,10 @@ def _normalise_assessments(
                 ],
                 "evidence_media_ids": clean_evidence_ids,
                 "criteria_met": criteria_met,
+                "activities_seen": _normalise_activities(
+                    item.get("activities_seen", []),
+                    (stages_by_id or {}).get(stage_id),
+                ),
                 "suggested_status": suggested_status,
             }
         )
